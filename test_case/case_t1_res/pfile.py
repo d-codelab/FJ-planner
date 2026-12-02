@@ -144,7 +144,7 @@ state.move_time = {}
 AIRCRAFT_PLAN = [
     {"id": "A01", "type": "15", "wave": "W1", "landing_time": 0, "inbound": False},
     {"id": "A02", "type": "15", "wave": "W1", "landing_time": 300, "inbound": False},
-    {"id": "A03", "type": "15", "wave": "W1", "landing_time": 600, "inbound": False},
+    {"id": "A03", "type": "15", "wave": "W1", "landing_time": 600, "inbound": True},
     {"id": "A04", "type": "15", "wave": "W1", "landing_time": 900, "inbound": True},
 
     {"id": "A05", "type": "15", "wave": "W2", "landing_time": 1800, "inbound": False},
@@ -246,13 +246,16 @@ print("\n** TimeCost: %.4f s" % time_cost)
 
 if result:
     max_finish_time = utils.get_finished_time(result)
+    # 只保留有持续时间的动作；零时长的决策动作（如 ReserveSlot）不写入结果。
+    timed_actions = [item for item in result if item[-1] > item[-2]]
     result_path = os.path.join(case_dir, "result.txt")
     with open(result_path, "w", encoding="utf-8") as f:
         f.write("** TimeCost: %.4f s\n" % time_cost)
         f.write("** Makespan: %s\n" % max_finish_time)
-        f.write("** 规划结果 **\n")
-        for item in result:
+        f.write("** 有持续时间的动作 **\n")
+        for item in timed_actions:
             f.write(str(item) + "\n")
     print("结果已写入：", result_path)
+    print("有持续时间的动作数：", len(timed_actions))
 else:
     print("规划失败，未生成结果文件。")

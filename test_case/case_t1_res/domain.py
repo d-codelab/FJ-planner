@@ -129,15 +129,22 @@ def m_large_scale_recovery(state, wave_set, st=None, et=None, count=0, res=None)
 
 
 def m_recover_by_waves(state, wave_set, st=None, et=None, count=0, res=None):
-    """RecoverByWaves(波次集合) → Wave(W1) → Wave(W2) → Wave(W3)"""
+    """RecoverByWaves(波次集合)
+       → Wave(W1) → Wave(W2) → Wave(W3)
+       → WaveHangar(W1) / WaveHangar(W2) / WaveHangar(W3)
+
+    Wave 只负责降落；WaveHangar 是入库尾部，允许和后续波次的降落重叠。
+    波次之间的串行约束只作用在 Wave 上，不再等入库牵引结束。
+    """
     waves = state.wave_order
     if not waves:
         return False, []
 
     subtasks = []
     constraints = []
-    prev_et = None
-    first_st = None
+    wave_ends = []
+    prev_wave_et = None
+
     for i, wave in enumerate(waves):
         w_st = 'wave%d_st_%d' % (i, count)
         w_et = 'wave%d_et_%d' % (i, count)
@@ -148,19 +155,41 @@ def m_recover_by_waves(state, wave_set, st=None, et=None, count=0, res=None):
                          'ResourceDemand': {}})
         if i == 0:
             constraints += _eq(w_st, st)
-            first_st = w_st
         else:
-            constraints += _before(prev_et, w_st)
-        prev_et = w_et
+            constraints += _before(prev_wave_et, w_st)
+        prev_wave_et = w_et
+        wave_ends.append((wave, w_st, w_et))
 
-    constraints += _eq(prev_et, et)
+    # 每个 Wave 的结束都不晚于父任务结束
+    for _, _, w_et in wave_ends:
+        constraints += _before(w_et, et)
+
+    # 入库尾部：每波一个，跨波次也串行使用升降梯/牵引车
+    prev_hangar_et = None
+    for i, (wave, w_st, w_et) in enumerate(wave_ends):
+        if not state.waves[wave]['has_inbound']:
+            continue
+        h_st = 'hangar%d_st_%d' % (i, count)
+        h_et = 'hangar%d_et_%d' % (i, count)
+        subtasks.append({'TaskName': 'WaveHangar',
+                         'Parameters': [wave],
+                         'StartTime': h_st,
+                         'EndTime': h_et,
+                         'ResourceDemand': {}})
+        constraints += _before(w_et, h_st)
+        if prev_hangar_et is not None:
+            constraints += _before(prev_hangar_et, h_st)
+        prev_hangar_et = h_et
+        constraints += _before(h_et, et)
+        # 入库尾部最多与下一波降落重叠，必须赶在下下波降落前结束
+        if i + 2 < len(wave_ends):
+            constraints += _before(h_et, wave_ends[i + 2][1])
+
     return subtasks, constraints
 
 
-def m_wave_no_inbound(state, wave, st=None, et=None, count=0, res=None):
-    """Wave —— 无入库任务：只生成着陆布列。"""
-    if state.waves[wave]['has_inbound']:
-        return False, []
+def m_wave_recovery(state, wave, st=None, et=None, count=0, res=None):
+    """Wave —— 只生成着陆布列；入库尾部拆到 WaveHangar。"""
     subtasks = [{'TaskName': 'GenerateLandingArrangement',
                  'Parameters': [wave],
                  'StartTime': st,
@@ -169,33 +198,16 @@ def m_wave_no_inbound(state, wave, st=None, et=None, count=0, res=None):
     return subtasks, []
 
 
-def m_wave_with_inbound(state, wave, st=None, et=None, count=0, res=None):
-    """Wave —— 有入库任务：着陆布列 → 入库后布列。"""
+def m_wave_hangar(state, wave, st=None, et=None, count=0, res=None):
+    """WaveHangar —— 有入库任务时生成入库后布列；允许与后续波次降落重叠。"""
     if not state.waves[wave]['has_inbound']:
         return False, []
-
-    land_st = st
-    land_et = 'land_et_%d' % count
-    store_st = 'store_st_%d' % count
-    store_et = et
-
-    subtasks = [
-        {'TaskName': 'GenerateLandingArrangement',
-         'Parameters': [wave],
-         'StartTime': land_st,
-         'EndTime': land_et,
-         'ResourceDemand': {}},
-        {'TaskName': 'GenerateStoreArrangement',
-         'Parameters': [wave],
-         'StartTime': store_st,
-         'EndTime': store_et,
-         'ResourceDemand': {}},
-    ]
-    constraints = []
-    constraints += _eq(land_st, st)
-    constraints += _before(land_et, store_st)
-    constraints += _eq(store_et, et)
-    return subtasks, constraints
+    subtasks = [{'TaskName': 'GenerateStoreArrangement',
+                 'Parameters': [wave],
+                 'StartTime': st,
+                 'EndTime': et,
+                 'ResourceDemand': {}}]
+    return subtasks, []
 
 
 def m_generate_landing_bulie(state, wave, st=None, et=None, count=0, res=None):
@@ -481,7 +493,8 @@ def EnterHangar(state, ac, st=None, et=None, resource=None):
 
 TIR_Pyhop.declare_methods('LargeScaleRecovery', m_large_scale_recovery)
 TIR_Pyhop.declare_methods('RecoverByWaves', m_recover_by_waves)
-TIR_Pyhop.declare_methods('Wave', m_wave_no_inbound, m_wave_with_inbound)
+TIR_Pyhop.declare_methods('Wave', m_wave_recovery)
+TIR_Pyhop.declare_methods('WaveHangar', m_wave_hangar)
 TIR_Pyhop.declare_methods('GenerateLandingArrangement', m_generate_landing_bulie)
 TIR_Pyhop.declare_methods('AircraftRecovery', m_aircraft_recovery)
 TIR_Pyhop.declare_methods('Transfer', m_transfer_self, m_transfer_tow)
