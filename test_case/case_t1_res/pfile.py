@@ -138,35 +138,49 @@ state.move_time = {}
 
 
 # ---------------------------------------------------------------------------
-# 3. 波次与飞机
+# 3. 波次与飞机：直接读入飞机列表，每架飞机自带属性
 # ---------------------------------------------------------------------------
 
-wave_specs = [
-    ("W1", 0, 300, ["A01", "A02", "A03", "A04"]),
-    ("W2", 1800, 300, ["A05", "A06", "A07", "A08"]),
-    ("W3", 3600, 300, ["A09", "A10", "A11", "A12"]),
+AIRCRAFT_PLAN = [
+    {"id": "A01", "type": "15", "wave": "W1", "landing_time": 0, "inbound": False},
+    {"id": "A02", "type": "15", "wave": "W1", "landing_time": 300, "inbound": False},
+    {"id": "A03", "type": "15", "wave": "W1", "landing_time": 600, "inbound": False},
+    {"id": "A04", "type": "15", "wave": "W1", "landing_time": 900, "inbound": True},
+
+    {"id": "A05", "type": "15", "wave": "W2", "landing_time": 1800, "inbound": False},
+    {"id": "A06", "type": "15", "wave": "W2", "landing_time": 2100, "inbound": False},
+    {"id": "A07", "type": "15", "wave": "W2", "landing_time": 2400, "inbound": False},
+    {"id": "A08", "type": "15", "wave": "W2", "landing_time": 2700, "inbound": True},
+
+    {"id": "A09", "type": "15", "wave": "W3", "landing_time": 3600, "inbound": False},
+    {"id": "A10", "type": "15", "wave": "W3", "landing_time": 3900, "inbound": False},
+    {"id": "A11", "type": "15", "wave": "W3", "landing_time": 4200, "inbound": False},
+    {"id": "A12", "type": "15", "wave": "W3", "landing_time": 4500, "inbound": True},
 ]
 
-state.wave_order = [w[0] for w in wave_specs]
+state.wave_order = []
 state.waves = {}
 state.aircraft = {}
 
-for wave, T, dt, aircrafts in wave_specs:
-    state.waves[wave] = {
-        "T": T,
-        "dt": dt,
-        "has_inbound": True,
-        "aircraft": aircrafts,
+for record in AIRCRAFT_PLAN:
+    wave = record["wave"]
+    if wave not in state.waves:
+        state.waves[wave] = {"aircraft": [], "has_inbound": False}
+        state.wave_order.append(wave)
+
+    state.waves[wave]["aircraft"].append(record["id"])
+    state.waves[wave]["has_inbound"] = (
+        state.waves[wave]["has_inbound"] or record["inbound"]
+    )
+    state.aircraft[record["id"]] = {
+        "type": record["type"],
+        "wave": wave,
+        "landing_time": record["landing_time"],
+        "inbound": record["inbound"],
+        "pos": "AIR",
+        "target_slot": None,
+        "hangar_status": "none",
     }
-    for i, ac in enumerate(aircrafts):
-        state.aircraft[ac] = {
-            "type": "15",
-            "wave": wave,
-            "pos": "AIR",
-            "support": "inbound" if i == 3 else "normal",
-            "target_slot": None,
-            "hangar_status": "none",
-        }
 
 
 # ---------------------------------------------------------------------------

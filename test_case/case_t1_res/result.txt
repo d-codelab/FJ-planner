@@ -1,4 +1,4 @@
-** TimeCost: 1.7724 s
+** TimeCost: 1.7764 s
 ** Makespan: 5340
 ** 规划结果 **
 ('Land', 'A01', '着陆区', 0, 60)
@@ -13,12 +13,12 @@
 ('Land', 'A04', '着陆区', 900, 960)
 ('ReserveSlot', 'A04', 'P1-4', 960, 960)
 ('SelfTransfer', 'A04', '着陆区', 'P1-4', 960, 1140)
-('ReserveSlot', 'A04', 'ELEV_1', 1140, 1140)
-('TowTransfer', 'A04', 'P1-4', 'ELEV_1', 1140, 1740)
-('EnterHangar', 'A04', 1740, 1740)
+('ReserveSlot', 'A03', 'ELEV_1', 1140, 1140)
+('TowTransfer', 'A03', 'P1-3', 'ELEV_1', 1140, 1740)
+('EnterHangar', 'A03', 1740, 1740)
 ('Land', 'A05', '着陆区', 1800, 1860)
-('ReserveSlot', 'A05', 'P1-4', 1860, 1860)
-('SelfTransfer', 'A05', '着陆区', 'P1-4', 1860, 2040)
+('ReserveSlot', 'A05', 'P1-3', 1860, 1860)
+('SelfTransfer', 'A05', '着陆区', 'P1-3', 1860, 2040)
 ('Land', 'A06', '着陆区', 2100, 2160)
 ('ReserveSlot', 'A06', 'P1-5', 2160, 2160)
 ('SelfTransfer', 'A06', '着陆区', 'P1-5', 2160, 2340)

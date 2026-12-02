@@ -96,16 +96,18 @@ def _fixed(timepoint, value):
 
 
 def _wave_aircrafts(state, wave):
-    """按“正常回收在前、入库在后；同类型内部保持列表顺序”排序。"""
+    """按飞机自己的 landing_time 排序；时间相同保持输入列表顺序。
+
+    是否入库不再影响降落顺序；入库飞机只是在着陆后多一步牵引入库。
+    """
     aircrafts = state.waves[wave]['aircraft']
-    normal = [ac for ac in aircrafts if state.aircraft[ac]['support'] == 'normal']
-    inbound = [ac for ac in aircrafts if state.aircraft[ac]['support'] == 'inbound']
-    return normal + inbound
+    return sorted(aircrafts, key=lambda ac: state.aircraft[ac]['landing_time'])
 
 
 def _inbound_aircrafts(state, wave):
-    return [ac for ac in state.waves[wave]['aircraft']
-            if state.aircraft[ac]['support'] == 'inbound']
+    inbound = [ac for ac in state.waves[wave]['aircraft']
+               if state.aircraft[ac]['inbound']]
+    return sorted(inbound, key=lambda ac: state.aircraft[ac]['landing_time'])
 
 
 # ---------------------------------------------------------------------------
@@ -199,13 +201,10 @@ def m_wave_with_inbound(state, wave, st=None, et=None, count=0, res=None):
 def m_generate_landing_bulie(state, wave, st=None, et=None, count=0, res=None):
     """GenerateLandingArrangement(波次)
        → AircraftRecovery(飞机i) ×N
-       第 i 架开始 = T + (i-1)*dt；上一架结束 <= 下一架开始。"""
+       每架开始 = 飞机自己的 landing_time；上一架结束 <= 下一架开始。"""
     aircrafts = _wave_aircrafts(state, wave)
     if not aircrafts:
         return False, []
-
-    T = state.waves[wave].get('T', 0)
-    dt = state.waves[wave].get('dt', 300)
 
     subtasks = []
     constraints = []
@@ -219,8 +218,8 @@ def m_generate_landing_bulie(state, wave, st=None, et=None, count=0, res=None):
                          'StartTime': ac_st,
                          'EndTime': ac_et,
                          'ResourceDemand': {}})
-        # 固定开始时刻 T + (i-1)*dt
-        constraints += _fixed(ac_st, T + i * dt)
+        # 固定开始时刻取飞机自己的 landing_time
+        constraints += _fixed(ac_st, state.aircraft[ac]['landing_time'])
         if i == 0:
             constraints += _eq(ac_st, st)
             first_st = ac_st
