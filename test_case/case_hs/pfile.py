@@ -16,7 +16,7 @@ HORIZON = float("inf")
 OIL_COVERAGE = {
     "油口5": ("P1-1", "P1-2"),
     "油口6": ("P1-3", "P1-4", "P1-11"),
-    "油口7": ("P1-3", "P1-4", "P1-12"),
+    "油口7": ("P1-4", "P1-10", "P1-12"),
     "油口8": ("P1-7", "P1-8", "P1-9"),
     "油口9": ("P1-5", "P1-6", "P1-7"),
 }
@@ -54,8 +54,15 @@ initialState.region = {
     },
 }
 initialState.slot = {(slot_id,): "free" for slot_id in SLOT_IDS}
-initialState.slot_entry_dependencies = {}
-# 将资源描述 2.0 中已有的出依赖换算为机位编号。
+# 区域 1 的进依赖要求前一个机位已入位，出依赖要求相关机位空闲。
+initialState.slot_entry_dependencies = {
+    ("P1-5",): (),
+    ("P1-6",): ("P1-5",),
+    ("P1-7",): ("P1-6",),
+    ("P1-8",): ("P1-7",),
+    ("P1-9",): ("P1-8",),
+    ("P1-10",): ("P1-9",),
+}
 initialState.slot_exit_dependencies = {
     ("P1-5",): ("P1-6", "P1-7"),
     ("P1-6",): ("P1-8",),
@@ -123,29 +130,41 @@ initialState.occupy_time = {}
 initialState.store_status = {}
 
 
-def _available_resource(resource_id, resource_kind, capacity):
+def _reusable_resource(resource_id, resource_kind, available_quantity):
     # 可用量写在区间的右端点。这里的初值覆盖 [0, HORIZON)。
     return ResourceModel(
         resource_id,
         resource_kind,
         ResourceType.REUSABLE,
-        [(0, 0), (capacity, HORIZON)],
+        [(0, 0), (available_quantity, HORIZON)],
     )
 
 
 Resource_List = [
-    _available_resource(slot_id, "机位", 1) for slot_id in SLOT_IDS
+    _reusable_resource(slot_id, "机位", int(status == "free"))
+    for (slot_id,), status in initialState.slot.items()
 ]
 Resource_List.extend(
-    _available_resource(port_id, "加油口", attributes["capacity"])
+    _reusable_resource(port_id, "加油口", attributes["capacity"])
     for (port_id,), attributes in initialState.oil_port.items()
 )
 Resource_List.extend(
-    _available_resource(port_id, "充电口", attributes["shared_capacity"])
+    _reusable_resource(port_id, "充电口", attributes["shared_capacity"])
     for (port_id,), attributes in initialState.charging_port.items()
 )
-Resource_List.append(_available_resource(LANDING_ZONE_ID, "着陆区", 1))
-Resource_List.append(_available_resource("牵引车1", "牵引车", 1))
+Resource_List.append(_reusable_resource(LANDING_ZONE_ID, "着陆区", 1))
+Resource_List.append(_reusable_resource("牵引车1", "牵引车", 1))
+
+
+def _occupied_window(resource):
+    """按原时间轴的端点生成单容量机位的占用时段。"""
+    timeline = resource.quantity_timeline
+    return ResourceModel(
+        resource.resource_id,
+        resource.resource_kind,
+        resource.resource_type,
+        timeline[:1] + [(int(quantity == 0), time) for quantity, time in timeline[1:]],
+    )
 
 
 def select_slot(
@@ -158,7 +177,8 @@ def select_slot(
 ):
     """查询首个符合条件的 (机位编号, 时刻)，无解时返回 None。
 
-    以资源时间轴查询可用量。检查候选机位的进出依赖及相关互斥位。
+    以资源时间轴查询占用状态。进依赖要求前序机位已占用，
+    候选机位、出依赖机位及相关互斥位均须空闲。
     给定 source_slot 时，也检查该起点的出依赖。
     candidate_slots 可限定候选机位编号集合，默认查询区域 1。
     earliest_time 使用算例的相对秒。同一时刻按机位数字编号选取。
@@ -178,18 +198,22 @@ def select_slot(
     best = None
     for slot_id in ordered_slots:
         required_slots = {slot_id, *departing_dependencies}
-        required_slots.update(state.slot_entry_dependencies.get((slot_id,), ()))
         required_slots.update(state.slot_exit_dependencies.get((slot_id,), ()))
-        blocking_slots = required_slots.copy()
+        free_slots = required_slots.copy()
         for left, right in region["slot_mutex_pairs"]:
             if left in required_slots or right in required_slots:
-                blocking_slots.update((left, right))
-        if not blocking_slots.issubset(slot_resources):
+                free_slots.update((left, right))
+        entered_slots = set(state.slot_entry_dependencies.get((slot_id,), ()))
+        if not (free_slots | entered_slots).issubset(slot_resources):
             continue
 
         required_resources = [slot_resources[slot_id]]
         required_resources.extend(
-            slot_resources[other_slot] for other_slot in sorted(blocking_slots - {slot_id})
+            slot_resources[other_slot] for other_slot in sorted(free_slots - {slot_id})
+        )
+        required_resources.extend(
+            _occupied_window(slot_resources[previous_slot])
+            for previous_slot in sorted(entered_slots)
         )
         if any(not resource.quantity_timeline for resource in required_resources):
             continue
