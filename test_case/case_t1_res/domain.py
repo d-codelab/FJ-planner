@@ -1,5 +1,5 @@
 # domain_t1.py —— T1 大规模回收（3 波 × 4 架，每波 1 架入库）
-# 仿照 case_hs/domain.py 的写法，使用 TIR_Pyhop 的偏序 + STN + 资源接口。
+# 使用 TIR_Pyhop 的偏序 + STN + 资源接口。
 #
 # 本版为可执行简化版：
 #   - 所有飞机降落后先自行滑到舰首临时位；
@@ -11,8 +11,6 @@
 
 from process_module.temporal_process import TemporalConstraint
 import htn_planner.TIR_Pyhop as TIR_Pyhop
-
-from test_case.case_hs import pfile as resource_spec
 
 LANDING_ZONE = "着陆区"
 ELEVATOR_ID = "ELEV_1"
@@ -41,7 +39,7 @@ def _free_slot(state, slot):
 
 
 def find_free_slot(state, aircraft_id, kind):
-    """按 case_hs 资源规则选择第一个可用机位；找不到返回 None。
+    """按本算例资源规则选择第一个可用机位；找不到返回 None。
 
     kind='temp'：在 P1-1..P1-12 中选，要求候选空闲、进依赖已占用、
     出依赖空闲、区域互斥对另一侧空闲。
@@ -50,10 +48,9 @@ def find_free_slot(state, aircraft_id, kind):
     if kind == "elevator":
         return ELEVATOR_ID if state.slot.get((ELEVATOR_ID,)) == "free" else None
 
-    region = state.region[(resource_spec.REGION_ID,)]
-    mutex_pairs = region.get("slot_mutex_pairs", ())
+    mutex_pairs = state.slot_mutex_pairs
 
-    for slot_id in resource_spec.SLOT_IDS:
+    for slot_id in state.temp_slot_ids:
         if state.slot.get((slot_id,)) != "free":
             continue
 
@@ -345,7 +342,7 @@ def m_generate_store_bulie(state, wave, st=None, et=None, count=0, res=None):
 def m_hangar_entry(state, ac, st=None, et=None, count=0, res=None):
     """HangarEntry(飞机) → ReserveSlot(升降梯) → Transfer(牵引) → EnterHangar"""
     frm = state.aircraft[ac]['pos']
-    if frm not in resource_spec.SLOT_IDS:
+    if frm not in state.temp_slot_ids:
         return False, []
     exit_deps = state.slot_exit_dependencies.get((frm,), ())
     if any(state.slot.get((dep,)) != "free" for dep in exit_deps):
@@ -421,7 +418,7 @@ def Land(state, ac, area, st=None, et=None, resource=None):
 
 
 def _leave_position(state, ac, frm):
-    if frm in resource_spec.SLOT_IDS or frm == ELEVATOR_ID:
+    if frm in state.temp_slot_ids or frm == ELEVATOR_ID:
         if _slot_owned(state, frm, ac) or state.slot.get((frm,)) == "occupied":
             _free_slot(state, frm)
     elif frm == LANDING_ZONE:

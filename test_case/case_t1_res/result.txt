@@ -1,4 +1,4 @@
-** TimeCost: 1.6535 s
+** TimeCost: 1.7724 s
 ** Makespan: 5340
 ** 规划结果 **
 ('Land', 'A01', '着陆区', 0, 60)
