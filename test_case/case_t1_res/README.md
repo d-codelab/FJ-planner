@@ -2,10 +2,11 @@
 
 ## 内容
 
-- `domain.py`：T1 大规模回收领域知识（3 波 × 4 架、每波 1 架入库）
-- `slot_allocator.py`：按 `case_hs/pfile.py` 的机位、进出依赖、区域互斥分配机位
+- `domain.py`：T1 大规模回收领域知识（3 波 × 4 架、每波 1 架入库），含机位选择函数
 - `pfile.py`：复用 `case_hs.pfile` 的资源初值，补充波次、飞机和升降梯位
-- `result_*.txt` / `gantt_chart_*.png`：运行产物
+- `result.txt`：一次运行结果
+
+> 不包含甘特图和其他生成文件。
 
 ## 运行
 

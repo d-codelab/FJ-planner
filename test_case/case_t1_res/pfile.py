@@ -102,11 +102,13 @@ print("\n** TimeCost: %.4f s" % time_cost)
 
 if result:
     max_finish_time = utils.get_finished_time(result)
-    utils.record_result(result, time_cost, resource_list, max_finish_time, case_dir)
-    try:
-        import utils.gantt_visualize as visualize
-        visualize.visualize_gantt(result, Resource_List, resource_list, case_dir, [])
-    except Exception as exc:
-        print("甘特图跳过：", exc)
+    result_path = os.path.join(case_dir, "result.txt")
+    with open(result_path, "w", encoding="utf-8") as f:
+        f.write("** TimeCost: %.4f s\n" % time_cost)
+        f.write("** Makespan: %s\n" % max_finish_time)
+        f.write("** 规划结果 **\n")
+        for item in result:
+            f.write(str(item) + "\n")
+    print("结果已写入：", result_path)
 else:
     print("规划失败，未生成结果文件。")
