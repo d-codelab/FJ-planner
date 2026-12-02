@@ -1,0 +1,72 @@
+** Timecost: 1.6883983612060547
+** Makespan: 5340
+** P1-1 - Resource Timeline: [(0, 0), (1, inf)]
+** P1-2 - Resource Timeline: [(0, 0), (1, inf)]
+** P1-3 - Resource Timeline: [(0, 0), (1, inf)]
+** P1-4 - Resource Timeline: [(0, 0), (1, inf)]
+** P1-5 - Resource Timeline: [(0, 0), (1, inf)]
+** P1-6 - Resource Timeline: [(0, 0), (1, inf)]
+** P1-7 - Resource Timeline: [(0, 0), (1, inf)]
+** P1-8 - Resource Timeline: [(0, 0), (1, inf)]
+** P1-9 - Resource Timeline: [(0, 0), (1, inf)]
+** P1-10 - Resource Timeline: [(0, 0), (1, inf)]
+** P1-11 - Resource Timeline: [(0, 0), (1, inf)]
+** P1-12 - Resource Timeline: [(0, 0), (1, inf)]
+** 油口5 - Resource Timeline: [(0, 0), (1, inf)]
+** 油口6 - Resource Timeline: [(0, 0), (1, inf)]
+** 油口7 - Resource Timeline: [(0, 0), (1, inf)]
+** 油口8 - Resource Timeline: [(0, 0), (1, inf)]
+** 油口9 - Resource Timeline: [(0, 0), (1, inf)]
+** 充电口5 - Resource Timeline: [(0, 0), (2, inf)]
+** 充电口6 - Resource Timeline: [(0, 0), (4, inf)]
+** 充电口7 - Resource Timeline: [(0, 0), (4, inf)]
+** 充电口8 - Resource Timeline: [(0, 0), (2, inf)]
+** 着陆区 - Resource Timeline: [(0, 0), (0, 60), (1, 300), (0, 360), (1, 600), (0, 660), (1, 900), (0, 960), (1, 1800), (0, 1860), (1, 2100), (0, 2160), (1, 2400), (0, 2460), (1, 2700), (0, 2760), (1, 3600), (0, 3660), (1, 3900), (0, 3960), (1, 4200), (0, 4260), (1, 4500), (0, 4560), (1, inf)]
+** 牵引车1 - Resource Timeline: [(0, 0), (1, 1140), (0, 1740), (1, 2940), (0, 3540), (1, 4740), (0, 5340), (1, inf)]
+** ELEV_1 - Resource Timeline: [(0, 0), (1, inf)]
+** 规划结果 **
+('Land', 'A01', '着陆区', 0, 60)
+('ReserveSlot', 'A01', 'P1-1', 60, 60)
+('SelfTransfer', 'A01', '着陆区', 'P1-1', 60, 240)
+('Land', 'A02', '着陆区', 300, 360)
+('ReserveSlot', 'A02', 'P1-2', 360, 360)
+('SelfTransfer', 'A02', '着陆区', 'P1-2', 360, 540)
+('Land', 'A03', '着陆区', 600, 660)
+('ReserveSlot', 'A03', 'P1-3', 660, 660)
+('SelfTransfer', 'A03', '着陆区', 'P1-3', 660, 840)
+('Land', 'A04', '着陆区', 900, 960)
+('ReserveSlot', 'A04', 'P1-4', 960, 960)
+('SelfTransfer', 'A04', '着陆区', 'P1-4', 960, 1140)
+('ReserveSlot', 'A04', 'ELEV_1', 1140, 1140)
+('TowTransfer', 'A04', 'P1-4', 'ELEV_1', 1140, 1740)
+('EnterHangar', 'A04', 1740, 1740)
+('Land', 'A05', '着陆区', 1800, 1860)
+('ReserveSlot', 'A05', 'P1-4', 1860, 1860)
+('SelfTransfer', 'A05', '着陆区', 'P1-4', 1860, 2040)
+('Land', 'A06', '着陆区', 2100, 2160)
+('ReserveSlot', 'A06', 'P1-5', 2160, 2160)
+('SelfTransfer', 'A06', '着陆区', 'P1-5', 2160, 2340)
+('Land', 'A07', '着陆区', 2400, 2460)
+('ReserveSlot', 'A07', 'P1-6', 2460, 2460)
+('SelfTransfer', 'A07', '着陆区', 'P1-6', 2460, 2640)
+('Land', 'A08', '着陆区', 2700, 2760)
+('ReserveSlot', 'A08', 'P1-7', 2760, 2760)
+('SelfTransfer', 'A08', '着陆区', 'P1-7', 2760, 2940)
+('ReserveSlot', 'A08', 'ELEV_1', 2940, 2940)
+('TowTransfer', 'A08', 'P1-7', 'ELEV_1', 2940, 3540)
+('EnterHangar', 'A08', 3540, 3540)
+('Land', 'A09', '着陆区', 3600, 3660)
+('ReserveSlot', 'A09', 'P1-7', 3660, 3660)
+('SelfTransfer', 'A09', '着陆区', 'P1-7', 3660, 3840)
+('Land', 'A10', '着陆区', 3900, 3960)
+('ReserveSlot', 'A10', 'P1-8', 3960, 3960)
+('SelfTransfer', 'A10', '着陆区', 'P1-8', 3960, 4140)
+('Land', 'A11', '着陆区', 4200, 4260)
+('ReserveSlot', 'A11', 'P1-9', 4260, 4260)
+('SelfTransfer', 'A11', '着陆区', 'P1-9', 4260, 4440)
+('Land', 'A12', '着陆区', 4500, 4560)
+('ReserveSlot', 'A12', 'P1-10', 4560, 4560)
+('SelfTransfer', 'A12', '着陆区', 'P1-10', 4560, 4740)
+('ReserveSlot', 'A12', 'ELEV_1', 4740, 4740)
+('TowTransfer', 'A12', 'P1-10', 'ELEV_1', 4740, 5340)
+('EnterHangar', 'A12', 5340, 5340)
