@@ -223,10 +223,6 @@ def 降落(state, ac, st=None, et=None, resource=None):
         TemporalConstraint(et, st, -duration)
     ]
     state.aircraft[ac]['pos'] = '着陆区'
-    state.landing_zone[('着陆区',)] = {
-        'status': 'occupied',
-        'occupied_by': ac
-    }
     return state, constraints, duration
 
 
@@ -242,12 +238,6 @@ def 自行转移(state, ac, to, st=None, et=None, resource=None):
         TemporalConstraint(st, et, duration),
         TemporalConstraint(et, st, -duration)
     ]
-
-    if state.landing_zone.get((frm,), {}).get('occupied_by') == ac:
-        state.landing_zone[(frm,)] = {
-            'status': 'free',
-            'occupied_by': None
-        }
 
     # 机位可用性由资源时间轴维护，state 只记录飞机当前位置
     state.aircraft[ac]['pos'] = to

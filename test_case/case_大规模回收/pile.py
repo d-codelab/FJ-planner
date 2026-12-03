@@ -16,7 +16,7 @@ from process_module.temporal_process import TemporalConstraint
 
 
 # ---------------------------------------------------------------------------
-# 1. 资源描述：区域 1 的机位、油口、充电口
+# 1. 资源与状态常量
 # ---------------------------------------------------------------------------
 
 REGION_ID = "区域1"
@@ -26,33 +26,11 @@ TEMP_SLOT_IDS = tuple("P1-%d" % number for number in range(1, 13))
 HORIZON = float("inf")
 
 # ---------------------------------------------------------------------------
-# 2. 初始状态
+# 2. 状态：只保留飞机自身状态
 # ---------------------------------------------------------------------------
 
 state = TIR_Pyhop.State("case_t1_initial")
 
-state.region_id = REGION_ID
-state.region = {
-    (REGION_ID,): {
-        "slots": TEMP_SLOT_IDS + (ELEVATOR_ID,),
-    },
-}
-
-# 关联机位组：11/12 是倒插临时位，与 3/4 地图位置重合，同时占用、同时释放
-state.slot_groups = {
-    "G1": ("P1-3", "P1-11"),
-    "G2": ("P1-4", "P1-12"),
-}
-state.slot_group_of = {
-    "P1-3": "G1", "P1-11": "G1",
-    "P1-4": "G2", "P1-12": "G2",
-}
-
-# 机位可用性由资源时间轴维护，state 不再保存 slot / slot_owner
-state.landing_zone = {(LANDING_ZONE,): {"status": "free", "occupied_by": None}}
-# TODO: 机库容量尚未建模为资源，后续可作为 CONSUMABLE 接入
-state.hangar = {("机库1",): {"max_capacity": 20}}
-state.move_time = {}
 state.aircraft = {
     "A01": {"type": "A", "pos": "AIR", "landing_time": 0,  "inbound": False,  "target_slot": None},
     "A02": {"type": "A", "pos": "AIR", "landing_time": 200, "inbound": True, "target_slot": None},
@@ -90,6 +68,7 @@ def _reusable(resource_id, resource_kind, quantity):
     )
 
 
+# 资源模型：机位、着陆区、牵引车、升降梯、机库
 Resource_List = [
     _reusable(slot_id, "机位", 1)
     for slot_id in TEMP_SLOT_IDS
@@ -97,7 +76,7 @@ Resource_List = [
 Resource_List.append(_reusable(LANDING_ZONE, "着陆区", 1))
 Resource_List.append(_reusable("牵引车1", "牵引车", 1))
 Resource_List.append(_reusable(ELEVATOR_ID, "升降梯", 1))
-
+Resource_List.append(_reusable("机库", "机库", 20))
 
 # ---------------------------------------------------------------------------
 # 4. 运行
