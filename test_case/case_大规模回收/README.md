@@ -34,11 +34,14 @@ python test_case/case_大规模回收/pile.py
 降落      A02  200  - 260
 自行转移  A02  260  - 440
 牵引转移  A02  440  - 1040
-入库      A02  1040 - 1040
-Makespan: 1040
+入库      A02  1040 - 1100
+Makespan: 1100
 ```
 
 ## 与资源层的交互现状
+
+> 以下为改造前的现状分析；当前实现已按“机位资源化 + 资源层选位回传 + 参数绑定”改造，
+> 具体见 `domain.py`、`pile.py` 与 `process_module/resource_process.py`。
 
 ### 已经交给资源层的
 

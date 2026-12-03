@@ -323,18 +323,18 @@ def process_resource_couple_task(task, duration, stn, resource_list, resource_co
     
     # 处理资源需求（如果有）
     resource_constraints = []
-    if resource_demand:  
-        # 使用资源处理模块分配资源
-        res_constraints = deal_resources(
+    if resource_demand:
+        # 使用资源处理模块分配资源（新返回值：约束 + 选中实例）
+        deal_result = deal_resources(
             resource_demand, task_start, task_end, duration, actual_earliest_start, resource_list
         )
-        
-        if res_constraints is False:
+
+        if deal_result is False:
             if verbose > 0:
                 print(f"资源耦合任务 {task_name} 无法找到可用资源")
             return False
-        
-        resource_constraints = res_constraints
+
+        resource_constraints, _selection = deal_result
     else:
         # 即使没有资源需求，也需要添加时态约束确保任务在 RT_i 之后执行
         resource_constraints = [

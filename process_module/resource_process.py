@@ -340,138 +340,183 @@ def intersect_resource_groups(group1, group2):
 
 
 # ==================== 资源与规划衔接接口 ====================
-def deal_resources(resource_demand, start_time_var, end_time_var, duration, read_time, resource_list):
+def deal_resources(resource_demand, start_time_var, end_time_var, duration, read_time,
+                   resource_list, selection_kinds=None, group_of=None):
     """
-    处理资源约束的主接口函数    
-    :param resource_demand: 资源需求字典 {resource_kind: required_quantity}
+    处理资源约束的主接口函数
+    :param resource_demand: 资源需求字典 {resource_kind: required_quantity 或
+        {'quantity': n, 'mode': 'occupy'|'select'}}
     :param start_time_var: 任务开始时间变量
     :param end_time_var: 任务结束时间变量
     :param duration: 任务持续时间
     :param read_time: 任务最早可开始时间
     :param resource_list: 所有资源对象列表
+    :param selection_kinds: 需要回传选中实例 ID 的资源种类集合；None 表示全部
+    :param group_of: 关联组映射 {resource_id: group_id}；同组资源共享占用
     :returns:
-        成功: 返回资源约束列表（时态约束）
-        失败: 返回False
+        成功: (资源约束列表, selection)
+              selection = {resource_kind: [选中的 resource_id, ...]}
+        失败: False
     """
     if not resource_demand:
-        return []
-    
+        return [], {}
+
     # 单资源需求情况
     if len(resource_demand) == 1:
         return _deal_single_resource(
-            resource_demand, start_time_var, end_time_var, duration, read_time, resource_list
+            resource_demand, start_time_var, end_time_var, duration, read_time,
+            resource_list, selection_kinds=selection_kinds, group_of=group_of
         )
-    
+
     # 多资源需求情况
     else:
         return _deal_multiple_resources(
-            resource_demand, start_time_var, end_time_var, duration, read_time, resource_list
+            resource_demand, start_time_var, end_time_var, duration, read_time,
+            resource_list, selection_kinds=selection_kinds, group_of=group_of
         )
 
 
-def _deal_single_resource(resource_demand, start_time_var, end_time_var, duration, read_time, resource_list):
+def _deal_single_resource(resource_demand, start_time_var, end_time_var, duration, read_time,
+                          resource_list, selection_kinds=None, group_of=None):
     """
-    处理单资源需求，遍历该资源种类的所有实例，选择最早可用的资源
+    处理单资源需求。
+    需求值可以是数量，也可以是 {'quantity': n, 'mode': 'occupy'|'select'}。
+    选位按关联组去重；mode='select' 只选位并钉开始时间，不扣减时间轴。
+    返回 (资源约束, {资源种类: [选中实例 ID]})。
     """
     res_kind = list(resource_demand.keys())[0]
-    res_num = resource_demand[res_kind]
-    
-    # 收集该资源种类的所有候选时间
-    res_candidate_times = {}
-    
+    spec = resource_demand[res_kind]
+    if isinstance(spec, dict):
+        res_num = spec.get('quantity', 1)
+        mode = spec.get('mode', 'occupy')
+    else:
+        res_num = spec
+        mode = 'occupy'
+
+    # 按关联组聚合；未登记的实例各自成组
+    groups = {}
     for res in resource_list:
-        if res.resource_kind == res_kind:
-            available_time = res.calculate_available_time(res_num, duration, read_time)
-            if available_time:
-                res_candidate_times[res.resource_id] = available_time
-    
-    # 如果没有可用资源，返回False
-    if not res_candidate_times:
+        if res.resource_kind != res_kind:
+            continue
+        if group_of:
+            group_id = group_of.get(res.resource_id, ('__single__', res.resource_id))
+        else:
+            group_id = ('__single__', res.resource_id)
+        groups.setdefault(group_id, []).append(res)
+
+    candidates = []
+    for members in groups.values():
+        available_time = _group_available_time(members, res_num, duration, read_time)
+        if not available_time:
+            continue
+        member_ids = sorted((res.resource_id for res in members), key=_resource_sort_key)
+        candidates.append((available_time, members, member_ids))
+
+    # 没有可用资源
+    if not candidates:
         return False
-    
-    # 选择最早可用的资源
-    min_res_id = min(res_candidate_times, key=lambda x: res_candidate_times[x][0])
-    min_available_time = res_candidate_times[min_res_id]
-    
-    # 更新该资源的时间轴
-    for res in resource_list:
-        if res.resource_id == min_res_id:
+
+    # 最早可用优先；同一时刻按组内最小实例 ID（自然排序）
+    min_available_time, members, member_ids = min(
+        candidates, key=lambda item: (item[0][0], _resource_sort_key(item[2][0])))
+    selected_id = member_ids[0]
+
+    # mode='select' 只选位，不占用时间轴；占用由后续 hold 事件完成
+    if mode != 'select':
+        for res in members:
             res.update_timeline(min_available_time[0], min_available_time[1], res_num)
-            break
-    
+
     # 返回资源约束，需要同时添加上下界约束来强制绑定开始时间
     res_constraints = [
         TemporalConstraint(start_time_var, 'RT', -min_available_time[0]),  # start_time >= min_available_time[0]
         TemporalConstraint('RT', start_time_var, min_available_time[0])    # start_time <= min_available_time[0]
     ]
-    
-    return res_constraints
+
+    selection = {}
+    if selection_kinds is None or res_kind in selection_kinds:
+        selection[res_kind] = [selected_id]
+    return res_constraints, selection
 
 
-def _deal_multiple_resources(resource_demand, start_time_var, end_time_var, duration, read_time, resource_list):
+def _deal_multiple_resources(resource_demand, start_time_var, end_time_var, duration, read_time,
+                             resource_list, selection_kinds=None, group_of=None):
     """
     处理多资源需求
     1. 为每种资源构建有效资源时间轴集合
     2. 执行笛卡尔积交集运算，生成复合资源时间轴
     3. 选择最早可用的复合资源
     4. 更新所有相关资源的时间轴
+    返回 (资源约束, selection)。
+    TODO: 暂不支持 mode='select' 与关联组（当前多资源需求为牵引车+升降梯）。
     """
     resource_types_needed = list(resource_demand.keys())
-    
+
+    def _required_num(kind):
+        spec = resource_demand[kind]
+        return spec.get('quantity', 1) if isinstance(spec, dict) else spec
+
     # 步骤1: 构建每种资源的有效资源时间轴集合
     matched_resources = {res_type: [] for res_type in resource_types_needed}
-    
+
     for res in resource_list:
         if res.resource_kind in resource_types_needed:
             # 创建有效资源时间轴副本（只保留满足数量要求的时间段）
-            required_num = resource_demand[res.resource_kind]
+            required_num = _required_num(res.resource_kind)
             effective_timeline = _create_effective_timeline(res, required_num)
-            
+
             if effective_timeline:
                 matched_resources[res.resource_kind].append(effective_timeline)
-    
+
     # 确保所有需要的资源都有至少一个实例
     for res_type, res_list in matched_resources.items():
         if not res_list:
             return False
-    
+
     # 步骤2: 执行笛卡尔积交集运算
     resource_groups = [matched_resources[res_type] for res_type in resource_types_needed]
     composite_timelines = recursive_intersect(resource_groups)
-    
+
     if not composite_timelines:
         return False
-    
+
     # 步骤3: 在复合资源时间轴中选择最早可用的时间段
     res_candidate_times = []
-    
+
     for comp_res in composite_timelines:
         # 复合资源的需求数量统一为1
         available_time = comp_res.calculate_available_time(1, duration, read_time)
         if available_time:
             res_candidate_times.append((comp_res.resource_id, available_time))
-    
+
     if not res_candidate_times:
         return False
-    
+
     # 选择最早可用的复合资源
     min_composite = min(res_candidate_times, key=lambda x: x[1][0])
     selected_resource_ids = min_composite[0]
     min_available_time = min_composite[1]
-    
+
     # 步骤4: 更新所有相关资源的时间轴
     for res in resource_list:
         if res.resource_id in selected_resource_ids:
-            required_num = resource_demand[res.resource_kind]
-            res.update_timeline(min_available_time[0], min_available_time[1], required_num)
-    
+            res.update_timeline(min_available_time[0], min_available_time[1],
+                                _required_num(res.resource_kind))
+
+    # 回传被选中的具体实例 ID（按资源种类分组）
+    id_to_kind = {res.resource_id: res.resource_kind for res in resource_list}
+    selection = {}
+    for resource_id in selected_resource_ids:
+        kind = id_to_kind.get(resource_id)
+        if kind and (selection_kinds is None or kind in selection_kinds):
+            selection.setdefault(kind, []).append(resource_id)
+
     # 返回资源约束，需要同时添加上下界约束来强制绑定开始时间
     res_constraints = [
         TemporalConstraint(start_time_var, 'RT', -min_available_time[0]),  # start_time >= min_available_time[0]
         TemporalConstraint('RT', start_time_var, min_available_time[0])    # start_time <= min_available_time[0]
     ]
-    
-    return res_constraints
+
+    return res_constraints, selection
 
 
 def _create_effective_timeline(resource, required_quantity):
@@ -511,3 +556,97 @@ def _create_effective_timeline(resource, required_quantity):
         resource_type=resource.resource_type,
         quantity_timeline=effective_timeline
     )
+
+
+# ==================== 资源占用/释放与关联组接口 ====================
+
+def _resource_sort_key(resource_id):
+    """资源 ID 的自然排序：P1-2 排在 P1-10 之前；其它 ID 按字符串。"""
+    text = str(resource_id)
+    prefix, sep, suffix = text.rpartition('-')
+    if sep and suffix.isdigit():
+        return (0, prefix, int(suffix))
+    return (1, text)
+
+
+def _group_available_time(members, required_quantity, duration, read_time):
+    """
+    关联组共同的可用区间：组内所有成员都必须可用。
+    TODO: 目前只支持单实例/组内成员同容量；同种多实例需求后续再扩展。
+    """
+    if len(members) == 1:
+        return members[0].calculate_available_time(required_quantity, duration, read_time)
+
+    common = members[0]
+    for other in members[1:]:
+        common = intersect_timelines(common, other)
+        if common is None:
+            return False
+    return common.calculate_available_time(required_quantity, duration, read_time)
+
+
+def get_quantity_at_time(timeline, time):
+    """公开的时间轴数量查询（右端点编码：返回 [t_i, t_{i+1}) 对应的数量）。"""
+    return _get_quantity_at_time(timeline, time)
+
+
+def _group_members(resource_list, resource, group_of):
+    """返回与 resource 同组的全部资源；没有关联组时只返回自身。"""
+    if not group_of:
+        return [resource]
+    group_id = group_of.get(resource.resource_id, ('__single__', resource.resource_id))
+    members = []
+    for res in resource_list:
+        if res.resource_kind != resource.resource_kind:
+            continue
+        other_id = group_of.get(res.resource_id, ('__single__', res.resource_id))
+        if other_id == group_id:
+            members.append(res)
+    return members
+
+
+def apply_resource_event(resource_list, event, event_time, selection=None, group_of=None):
+    """
+    应用 hold / release 资源事件（原地修改时间轴）。
+      hold:    检查组内所有成员在 event_time 的可用量，再对组内成员扣减 [event_time, inf)
+      release: 对组内成员加回 [event_time, inf)
+    event['use_selected'] 为真时，资源 ID 取 selection[event['kind']][0]。
+    返回 False 表示资源不存在或 hold 不可用。
+    TODO: 多资源类型同事件（如同时释放多个种类）后续按需扩展。
+    """
+    kind = event.get('kind')
+    resource_id = event.get('id')
+    if event.get('use_selected'):
+        ids = (selection or {}).get(kind) or []
+        if not ids:
+            return False
+        resource_id = ids[0]
+    if resource_id is None:
+        return False
+
+    target = None
+    for res in resource_list:
+        if res.resource_id == resource_id and (kind is None or res.resource_kind == kind):
+            target = res
+            break
+    if target is None:
+        return False
+
+    members = _group_members(resource_list, target, group_of)
+    quantity = event.get('quantity', 1)
+    op = event.get('op')
+
+    if op == 'hold':
+        for res in members:
+            if _get_quantity_at_time(res.quantity_timeline, event_time) < quantity:
+                return False
+        for res in members:
+            res.update_timeline(event_time, float('inf'), quantity)
+        return True
+
+    if op == 'release':
+        for res in members:
+            res.update_timeline(event_time, float('inf'), -quantity)
+        return True
+
+    return False

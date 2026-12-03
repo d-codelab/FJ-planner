@@ -35,15 +35,22 @@ state.region_id = REGION_ID
 state.region = {
     (REGION_ID,): {
         "slots": TEMP_SLOT_IDS + (ELEVATOR_ID,),
-        "slot_mutex_pairs": (("P1-3", "P1-11"), ("P1-4", "P1-12")),
     },
 }
-state.slot_mutex_pairs = state.region[(REGION_ID,)]["slot_mutex_pairs"]
-state.temp_slot_ids = TEMP_SLOT_IDS
-state.slot = {(slot_id,): "free" for slot_id in TEMP_SLOT_IDS + (ELEVATOR_ID,)}
-state.slot_owner = {slot_id: None for slot_id in TEMP_SLOT_IDS + (ELEVATOR_ID,)}
+
+# 关联机位组：11/12 是倒插临时位，与 3/4 地图位置重合，同时占用、同时释放
+state.slot_groups = {
+    "G1": ("P1-3", "P1-11"),
+    "G2": ("P1-4", "P1-12"),
+}
+state.slot_group_of = {
+    "P1-3": "G1", "P1-11": "G1",
+    "P1-4": "G2", "P1-12": "G2",
+}
+
+# 机位可用性由资源时间轴维护，state 不再保存 slot / slot_owner
 state.landing_zone = {(LANDING_ZONE,): {"status": "free", "occupied_by": None}}
-state.tow_vehicle = {("牵引车1",): {"status": "free", "capacity": 1}}
+# TODO: 机库容量尚未建模为资源，后续可作为 CONSUMABLE 接入
 state.hangar = {("机库1",): {"max_capacity": 20}}
 state.move_time = {}
 state.aircraft = {
@@ -117,6 +124,11 @@ if result:
     with open(result_path, "w", encoding="utf-8") as f:
         f.write("** TimeCost: %.4f s\n" % time_cost)
         f.write("** Makespan: %s\n" % max_finish_time)
+        # 机位/升降梯/牵引车的时间轴直接反映资源层占用
+        f.write("** 资源时间轴 **\n")
+        for resource in resource_list:
+            f.write("** %s - Resource Timeline: %s\n"
+                    % (resource.resource_id, resource.quantity_timeline))
         f.write("** 有持续时间的动作 **\n")
         for item in timed_actions:
             f.write(str(item) + "\n")

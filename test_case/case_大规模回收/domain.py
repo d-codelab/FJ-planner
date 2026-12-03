@@ -125,13 +125,21 @@ def M_飞机回收(state, ac, st=None, et=None, count=0, res=None):
         },
         {
             'TaskName': '自行转移',
-            'Parameters': [ac],
+            # to 由资源层选位后绑定到 Parameters[1]
+            'Parameters': [ac, None],
             'StartTime': transfer_st,
             'EndTime': transfer_et,
-            'ResourceDemand': {'机位': 1}
+            'ResourceDemand': {'机位': {'quantity': 1, 'mode': 'select'}},
+            'ResourceBinding': {'机位': 1},
+            'Duration': 180,
+            # 到达机位后才开始占用；释放由下一次转移负责
+            # TODO: select 不预留转移区间，需要严格预留时改为 mode='reserve'
+            'ResourceEvents': (
+                {'op': 'hold', 'kind': '机位', 'use_selected': True, 'time': 'EndTime'},
+            )
         }
     ]
-    constraints =  TemporalConstraint(transfer_st, land_et, 0),
+    constraints = [TemporalConstraint(transfer_st, land_et, 0)]
 
     return subtasks, constraints
 
@@ -143,6 +151,10 @@ def M_入库布列(state, wave, st=None, et=None, count=0, res=None):
         if state.aircraft[ac]['inbound']
     ]
 
+    # target_slot 由前面的自行转移写入；若尚未规划到，返回失败让偏序回溯稍后重试
+    if any(state.aircraft[ac]['target_slot'] is None for ac in inbound):
+        return False, []
+
     subtasks = []
     constraints = []
     prev_et = None
@@ -152,20 +164,32 @@ def M_入库布列(state, wave, st=None, et=None, count=0, res=None):
         tow_et = 'tow_et_%d_%s_%d' % (i, ac, count)
         enter_st = 'enter_st_%d_%s_%d' % (i, ac, count)
         enter_et = 'enter_et_%d_%s_%d' % (i, ac, count)
+        frm = state.aircraft[ac]['target_slot']
 
         subtasks.append({
             'TaskName': '牵引转移',
-            'Parameters': [ac],
+            'Parameters': [ac, frm, 'ELEV_1'],
             'StartTime': tow_st,
             'EndTime': tow_et,
-            'ResourceDemand': {'牵引车': 1, '升降梯':1}
+            'ResourceDemand': {'牵引车': 1, '升降梯': 1},
+            'Duration': 600,
+            # 开始牵引时释放临时位；到达升降梯后继续占住，直到入库
+            'ResourceEvents': (
+                {'op': 'release', 'kind': '机位', 'id': frm, 'time': 'StartTime'},
+                {'op': 'hold', 'kind': '升降梯', 'id': 'ELEV_1', 'time': 'EndTime'},
+            )
         })
         subtasks.append({
             'TaskName': '入库',
             'Parameters': [ac],
             'StartTime': enter_st,
             'EndTime': enter_et,
-            'ResourceDemand': {}
+            'ResourceDemand': {},
+            'Duration': 60,
+            # 入库占用升降梯 60 秒，完成后再释放
+            'ResourceEvents': (
+                {'op': 'release', 'kind': '升降梯', 'id': 'ELEV_1', 'time': 'EndTime'},
+            )
         })
 
         # 牵引结束后再入库
@@ -206,15 +230,12 @@ def 降落(state, ac, st=None, et=None, resource=None):
     return state, constraints, duration
 
 
-def 自行转移(state, ac, st=None, et=None, resource=None):
-    """自行转移：从着陆区移动到第一个空闲临时机位。"""
+def 自行转移(state, ac, to, st=None, et=None, resource=None):
+    """自行转移：从着陆区移动到资源层分配的临时机位。"""
     frm = state.aircraft[ac]['pos']
 
-    to = None
-    for slot_id in state.temp_slot_ids:
-        if state.slot.get((slot_id,)) == 'free':
-            to = slot_id
-            break
+    if to is None or frm != '着陆区':
+        return False, [], 0
 
     duration = 180
     constraints = [
@@ -228,18 +249,16 @@ def 自行转移(state, ac, st=None, et=None, resource=None):
             'occupied_by': None
         }
 
+    # 机位可用性由资源时间轴维护，state 只记录飞机当前位置
     state.aircraft[ac]['pos'] = to
     state.aircraft[ac]['target_slot'] = to
-    state.slot[(to,)] = 'occupied'
-    state.slot_owner[to] = ac
     return state, constraints, duration
 
 
-def 牵引转移(state, ac, st=None, et=None, resource=None):
+def 牵引转移(state, ac, frm, to, st=None, et=None, resource=None):
     """牵引转移：从临时机位牵引到升降梯位。"""
-    frm = state.aircraft[ac]['pos']
-
-    to = 'ELEV_1'
+    if to is None or state.aircraft[ac]['pos'] != frm:
+        return False, [], 0
 
     duration = 600
     constraints = [
@@ -247,28 +266,25 @@ def 牵引转移(state, ac, st=None, et=None, resource=None):
         TemporalConstraint(et, st, -duration)
     ]
 
-    if state.slot_owner.get(frm) == ac:
-        state.slot[(frm,)] = 'free'
-        state.slot_owner[frm] = None
-
+    # 临时位释放由 ResourceEvents 在动作开始时完成，这里只更新飞机位置
     state.aircraft[ac]['pos'] = to
     state.aircraft[ac]['target_slot'] = to
-    state.slot[(to,)] = 'occupied'
-    state.slot_owner[to] = ac
     return state, constraints, duration
 
 
 def 入库(state, ac, st=None, et=None, resource=None):
-    """入库：位置改为 HANGAR，释放升降梯位。"""
+    """入库：位置改为 HANGAR；升降梯由 ResourceEvents 释放。"""
 
-    duration = 0
+    if state.aircraft[ac]['pos'] != 'ELEV_1':
+        return False, [], 0
+
+    # 入库实际需要 60 秒，完成后才释放升降梯
+    duration = 60
     constraints = [
         TemporalConstraint(st, et, duration),
         TemporalConstraint(et, st, -duration)
     ]
 
-    state.slot[('ELEV_1',)] = 'free'
-    state.slot_owner['ELEV_1'] = None
     state.aircraft[ac]['pos'] = 'HANGAR'
     state.aircraft[ac]['target_slot'] = None
     state.aircraft[ac]['hangar_status'] = 'landed'

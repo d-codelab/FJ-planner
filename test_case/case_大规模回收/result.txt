@@ -1,10 +1,26 @@
-** TimeCost: 0.0213 s
-** Makespan: 1040
+** TimeCost: 0.0140 s
+** Makespan: 1100
+** 资源时间轴 **
+** P1-1 - Resource Timeline: [(0, 0), (1, 240), (0, inf)]
+** P1-2 - Resource Timeline: [(0, 0), (1, inf)]
+** P1-3 - Resource Timeline: [(0, 0), (1, inf)]
+** P1-4 - Resource Timeline: [(0, 0), (1, inf)]
+** P1-5 - Resource Timeline: [(0, 0), (1, inf)]
+** P1-6 - Resource Timeline: [(0, 0), (1, inf)]
+** P1-7 - Resource Timeline: [(0, 0), (1, inf)]
+** P1-8 - Resource Timeline: [(0, 0), (1, inf)]
+** P1-9 - Resource Timeline: [(0, 0), (1, inf)]
+** P1-10 - Resource Timeline: [(0, 0), (1, inf)]
+** P1-11 - Resource Timeline: [(0, 0), (1, inf)]
+** P1-12 - Resource Timeline: [(0, 0), (1, inf)]
+** 着陆区 - Resource Timeline: [(0, 0), (0, 60), (1, 200), (0, 260), (1, inf)]
+** 牵引车1 - Resource Timeline: [(0, 0), (1, 440), (0, 1040), (1, inf)]
+** ELEV_1 - Resource Timeline: [(0, 0), (1, 440), (0, 1100), (1, inf)]
 ** 有持续时间的动作 **
 ('降落', 'A01', 0, 60)
-('自行转移', 'A01', 60, 240)
+('自行转移', 'A01', 'P1-1', 60, 240)
 ('降落', 'A02', 200, 260)
-('自行转移', 'A02', 260, 440)
-('牵引转移', 'A02', 440, 1040)
+('自行转移', 'A02', 'P1-2', 260, 440)
+('牵引转移', 'A02', 'P1-2', 'ELEV_1', 440, 1040)
+('入库', 'A02', 1040, 1100)
 ** 零时长动作 **
-('入库', 'A02', 1040, 1040)

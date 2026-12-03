@@ -4,6 +4,7 @@ from htn_planner.plan_utils import (
     print_goal, print_methods, print_operators, print_state)
 import process_module.temporal_process as temporal_process
 import process_module.resource_process as resource_process
+from process_module.temporal_process import TemporalConstraint
 
 
 """带时态和资源的规划算法版本（偏序规划 Partial-Order Planning）- 非随机，按照输入顺序规划"""
@@ -173,75 +174,190 @@ def plan(state, tasks, operators, methods, temporal_constraints, resource_lists,
         return format_result, resource_list
 
 
+def _apply_resource_events(task, stn, resource_list, selection, state):
+    """
+    把 hold/release 事件写入资源时间轴。
+    事件时刻取当前 STN 的最早解并钉死，保证最终解与时间轴写入一致。
+    """
+    for event in task.get('ResourceEvents', ()):
+        time_field = event.get('time', 'StartTime')
+        time_var = task.get(time_field)
+        if time_var is None:
+            return False, stn
+
+        event_time = temporal_process.get_earliest_can_start_time(stn, time_var)
+        if event_time == float('inf'):
+            return False, stn
+
+        pin = [TemporalConstraint(time_var, 'RT', -event_time),
+               TemporalConstraint('RT', time_var, event_time)]
+        stn_consistency, stn = temporal_process.check_consistency(stn, pin)
+        if not stn_consistency:
+            return False, stn
+
+        if not resource_process.apply_resource_event(
+                resource_list, event, event_time, selection=selection,
+                group_of=getattr(state, 'slot_group_of', None)):
+            return False, stn
+
+    return True, stn
+
+
 def search_operators(state, task, remaining_tasks, operators, methods, plan, depth, resource_list, verbose, stn):
     """
     尝试执行一个原子任务（操作符）。
     失败时直接返回 False，由上层 seek_plan 偏序回溯，换任务重试。
+
+    声明了 ResourceBinding 的任务：
+      先由资源层选实例并回传 ID -> 绑定到动作参数 -> 调 operator -> 应用 hold/release 事件。
+    未声明 ResourceBinding 的任务保持原顺序：operator -> 资源需求 -> 事件。
     """
     if verbose > 2:
         print('depth {} action {}'.format(depth, task))
 
     operator = operators[task['TaskName']]
-
-    # 应用动作后，产生新的状态、生成新的时态约束
-    new_state, new_constraints, duration = operator(
-        copy.deepcopy(state),
-        *task['Parameters'],
-        task.get('StartTime'),
-        task.get('EndTime'),
-        task.get('ResourceDemand')
-    )
-
-    if verbose > 2:
-        print('depth {} new state:'.format(depth))
-
-    # Step1：前提条件不满足，直接失败，交由上层换任务
-    if not new_state:
-        if verbose > 2:
-            print('depth {} operator {} preconditions failed'.format(depth, task['TaskName']))
-        return False, stn, resource_list
-
-    # Step2：检查时态约束一致性（默认采用增量时态一致性检测），不一致则发生回溯
-    stn_copy = copy.deepcopy(stn)
-    stn_consistency, new_stn = temporal_process.check_consistency(stn_copy, new_constraints)
-
-    if not stn_consistency:
-        record_temporal_backtrack()
-        if verbose > 2:
-            print('depth {} operator {} temporal inconsistency'.format(depth, task['TaskName']))
-        return False, stn, resource_list
-
-    # Step3：处理资源约束
+    binding = task.get('ResourceBinding')
     resource_list_copy = copy.deepcopy(resource_list)
+    selection = {}
 
-    if task.get('ResourceDemand'):
-        earliest_can_start = temporal_process.get_earliest_can_start_time(new_stn, task['StartTime'])
-        read_time = earliest_can_start if earliest_can_start else 0
-        res_constraints = resource_process.deal_resources(
-            task['ResourceDemand'], task['StartTime'], task['EndTime'],
-            duration, read_time, resource_list_copy
+    if binding:
+        # 绑定路径：资源层先选实例，再把选中 ID 写入动作参数
+        # TODO: 选位确定性，同一任务不会枚举其他候选；需换位时再加候选重试或 reserve 模式
+        declared_duration = task.get('Duration')
+        if declared_duration is None:
+            print('** [ResourceBinding] task {} missing Duration **'.format(task['TaskName']))
+            return False, stn, resource_list
+
+        earliest_can_start = temporal_process.get_earliest_can_start_time(stn, task.get('StartTime'))
+        read_time = earliest_can_start if earliest_can_start != float('inf') else 0
+
+        # Step3：处理资源约束（绑定路径：先选资源实例并回传 ID）
+        deal_result = resource_process.deal_resources(
+            task.get('ResourceDemand'), task.get('StartTime'), task.get('EndTime'),
+            declared_duration, read_time, resource_list_copy,
+            selection_kinds=set(binding),
+            group_of=getattr(state, 'slot_group_of', None)
         )
-
         # 找不到可用资源区间，触发回溯
-        if res_constraints is False:
+        if deal_result is False:
             record_resource_backtrack()
             if verbose > 2:
-                print('depth {} operator {} no available resource slot'.format(depth, task['TaskName']))
+                print('depth {} task {} no available resource'.format(depth, task['TaskName']))
             return False, stn, resource_list
+
+        res_constraints, selection = deal_result
 
         # 检查资源产生的时态约束是否一致，不一致则发生回溯
-        stn_consistency, new_stn = temporal_process.check_consistency(new_stn, res_constraints)
-
+        stn_copy = copy.deepcopy(stn)
+        stn_consistency, new_stn = temporal_process.check_consistency(stn_copy, res_constraints)
         if not stn_consistency:
             record_resource_backtrack()
-            if verbose > 2:
-                print('depth {} operator {} resource temporal inconsistency'.format(depth, task['TaskName']))
             return False, stn, resource_list
+
+        bound_params = list(task['Parameters'])
+        for kind, index in binding.items():
+            ids = selection.get(kind) or []
+            if not ids:
+                record_resource_backtrack()
+                return False, stn, resource_list
+            bound_params[index] = ids[0]
+
+        # 应用动作后，产生新的状态、生成新的时态约束
+        new_state, new_constraints, duration = operator(
+            copy.deepcopy(state), *bound_params,
+            task.get('StartTime'), task.get('EndTime'), task.get('ResourceDemand')
+        )
+        # Step1：前提条件不满足，直接失败，交由上层换任务
+        if not new_state:
+            if verbose > 2:
+                print('depth {} operator {} preconditions failed'.format(depth, task['TaskName']))
+            return False, stn, resource_list
+
+        # 声明时长用于选位，必须与 operator 实际时长一致
+        if abs(duration - declared_duration) > 1e-9:
+            print('** [ResourceBinding] task {} duration {} != declared {} **'.format(
+                task['TaskName'], duration, declared_duration))
+            return False, stn, resource_list
+
+        # Step2：检查时态约束一致性（默认采用增量时态一致性检测），不一致则发生回溯
+        stn_consistency, new_stn = temporal_process.check_consistency(new_stn, new_constraints)
+        if not stn_consistency:
+            record_temporal_backtrack()
+            return False, stn, resource_list
+
+        planned_task = dict(task)
+        planned_task['Parameters'] = bound_params
+
+    else:
+        # 原有路径：先执行 operator，再处理资源需求
+        # 应用动作后，产生新的状态、生成新的时态约束
+        new_state, new_constraints, duration = operator(
+            copy.deepcopy(state),
+            *task['Parameters'],
+            task.get('StartTime'),
+            task.get('EndTime'),
+            task.get('ResourceDemand')
+        )
+
+        if verbose > 2:
+            print('depth {} new state:'.format(depth))
+
+        # Step1：前提条件不满足，直接失败，交由上层换任务
+        if not new_state:
+            if verbose > 2:
+                print('depth {} operator {} preconditions failed'.format(depth, task['TaskName']))
+            return False, stn, resource_list
+
+        # Step2：检查时态约束一致性（默认采用增量时态一致性检测），不一致则发生回溯
+        stn_copy = copy.deepcopy(stn)
+        stn_consistency, new_stn = temporal_process.check_consistency(stn_copy, new_constraints)
+        if not stn_consistency:
+            record_temporal_backtrack()
+            if verbose > 2:
+                print('depth {} operator {} temporal inconsistency'.format(depth, task['TaskName']))
+            return False, stn, resource_list
+
+        # Step3：处理资源约束
+        if task.get('ResourceDemand'):
+            earliest_can_start = temporal_process.get_earliest_can_start_time(new_stn, task['StartTime'])
+            read_time = earliest_can_start if earliest_can_start != float('inf') else 0
+            deal_result = resource_process.deal_resources(
+                task['ResourceDemand'], task['StartTime'], task['EndTime'],
+                duration, read_time, resource_list_copy,
+                group_of=getattr(state, 'slot_group_of', None)
+            )
+
+            # 找不到可用资源区间，触发回溯
+            if deal_result is False:
+                record_resource_backtrack()
+                if verbose > 2:
+                    print('depth {} operator {} no available resource slot'.format(depth, task['TaskName']))
+                return False, stn, resource_list
+
+            res_constraints, selection = deal_result
+            # 检查资源产生的时态约束是否一致，不一致则发生回溯
+            stn_consistency, new_stn = temporal_process.check_consistency(new_stn, res_constraints)
+            if not stn_consistency:
+                record_resource_backtrack()
+                if verbose > 2:
+                    print('depth {} operator {} resource temporal inconsistency'.format(depth, task['TaskName']))
+                return False, stn, resource_list
+
+        planned_task = task
+
+    # hold / release 事件：在 operator 之后执行，EndTime 已被时长约束固定
+    events_ok, new_stn = _apply_resource_events(
+        task, new_stn, resource_list_copy, selection, new_state)
+    if not events_ok:
+        record_resource_backtrack()
+        if verbose > 2:
+            print('depth {} task {} resource event failed'.format(depth, task['TaskName']))
+        return False, stn, resource_list
 
     # Step4：所有约束均满足，继续规划剩余任务
     solution = seek_plan(
         new_state, remaining_tasks, operators, methods,
-        plan + [task], depth + 1,
+        plan + [planned_task], depth + 1,
         resource_list_copy, verbose, new_stn
     )
     return solution
