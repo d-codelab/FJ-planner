@@ -83,7 +83,7 @@ Resource_List.append(_reusable("牵引车", "牵引车", 9))
 Resource_List.extend(
     _reusable(elevator_id, "升降梯", 1) for elevator_id in ELEVATOR_IDS
 )
-Resource_List.append(_reusable("机库", "机库", 20))
+Resource_List.append(_reusable("机库", "机库", 20)) # TODO: 后续改成hold类型
 
 # ---------------------------------------------------------------------------
 # 4. 运行

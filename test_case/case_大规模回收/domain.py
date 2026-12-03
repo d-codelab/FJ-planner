@@ -172,7 +172,7 @@ def M_入库布列(state, wave, st=None, et=None, count=0, res=None):
                 # 升降梯只选位，不按 600 秒占用；占用由下面的 hold 从开始时刻负责
                 '升降梯': {'quantity': 1, 'mode': 'select'},
             },
-            'ResourceBinding': {'升降梯': 2},
+            'ResourceBinding': {'升降梯': 2}, # 把选中的升降梯 ID 绑定到第 2 个参数 to
             'Duration': 600,
             # 开始牵引时释放临时位，并占住选中的升降梯，直到入库结束
             'ResourceEvents': (
