@@ -132,10 +132,9 @@ def M_飞机回收(state, ac, st=None, et=None, count=0, res=None):
             'ResourceDemand': {'机位': {'quantity': 1, 'mode': 'select'}},
             'ResourceBinding': {'机位': 1},
             'Duration': 180,
-            # 到达机位后才开始占用；释放由下一次转移负责
-            # TODO: select 不预留转移区间，需要严格预留时改为 mode='reserve'
+            # 转移开始就占住临时机位，避免转移过程中被其他飞机选走；释放由下一次转移负责
             'ResourceEvents': (
-                {'op': 'hold', 'kind': '机位', 'use_selected': True, 'time': 'EndTime'},
+                {'op': 'hold', 'kind': '机位', 'use_selected': True, 'time': 'StartTime'},
             )
         }
     ]
@@ -151,10 +150,6 @@ def M_入库布列(state, wave, st=None, et=None, count=0, res=None):
         if state.aircraft[ac]['inbound']
     ]
 
-    # target_slot 由前面的自行转移写入；若尚未规划到，返回失败让偏序回溯稍后重试
-    if any(state.aircraft[ac]['target_slot'] is None for ac in inbound):
-        return False, []
-
     subtasks = []
     constraints = []
     prev_et = None
@@ -168,15 +163,21 @@ def M_入库布列(state, wave, st=None, et=None, count=0, res=None):
 
         subtasks.append({
             'TaskName': '牵引转移',
-            'Parameters': [ac, frm, 'ELEV_1'],
+            # from = 临时位；to（升降梯实例）由资源层选择后绑定到 Parameters[2]
+            'Parameters': [ac, frm, None],
             'StartTime': tow_st,
             'EndTime': tow_et,
-            'ResourceDemand': {'牵引车': 1, '升降梯': 1},
+            'ResourceDemand': {
+                '牵引车': 1,
+                # 升降梯只选位，不按 600 秒占用；占用由下面的 hold 从开始时刻负责
+                '升降梯': {'quantity': 1, 'mode': 'select'},
+            },
+            'ResourceBinding': {'升降梯': 2},
             'Duration': 600,
-            # 开始牵引时释放临时位；到达升降梯后继续占住，直到入库
+            # 开始牵引时释放临时位，并占住选中的升降梯，直到入库结束
             'ResourceEvents': (
                 {'op': 'release', 'kind': '机位', 'id': frm, 'time': 'StartTime'},
-                {'op': 'hold', 'kind': '升降梯', 'id': 'ELEV_1', 'time': 'EndTime'},
+                {'op': 'hold', 'kind': '升降梯', 'use_selected': True, 'time': 'StartTime'},
             )
         })
         subtasks.append({
@@ -186,9 +187,10 @@ def M_入库布列(state, wave, st=None, et=None, count=0, res=None):
             'EndTime': enter_et,
             'ResourceDemand': {},
             'Duration': 60,
-            # 入库占用升降梯 60 秒，完成后再释放
+            # 入库结束释放牵引时选中的升降梯；ID 从算子前状态解析，不进入动作参数
             'ResourceEvents': (
-                {'op': 'release', 'kind': '升降梯', 'id': 'ELEV_1', 'time': 'EndTime'},
+                {'op': 'release', 'kind': '升降梯',
+                 'id_from': ('aircraft', ac, 'target_slot'), 'time': 'EndTime'},
             )
         })
 
@@ -225,7 +227,7 @@ def 降落(state, ac, st=None, et=None, resource=None):
     state.aircraft[ac]['pos'] = '着陆区'
     return state, constraints, duration
 
-
+# TODO：result结果打印from和to，当前只打印了to，因为from都是着陆区，如('自行转移', 'A02', 'P1-2', 260, 440)
 def 自行转移(state, ac, to, st=None, et=None, resource=None):
     """自行转移：从着陆区移动到资源层分配的临时机位。"""
     frm = state.aircraft[ac]['pos']
@@ -265,7 +267,7 @@ def 牵引转移(state, ac, frm, to, st=None, et=None, resource=None):
 def 入库(state, ac, st=None, et=None, resource=None):
     """入库：位置改为 HANGAR；升降梯由 ResourceEvents 释放。"""
 
-    if state.aircraft[ac]['pos'] != 'ELEV_1':
+    if state.aircraft[ac]['pos'] not in getattr(state, 'elevator_ids', ()):
         return False, [], 0
 
     # 入库实际需要 60 秒，完成后才释放升降梯

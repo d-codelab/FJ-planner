@@ -19,9 +19,8 @@ from process_module.temporal_process import TemporalConstraint
 # 1. 资源与状态常量
 # ---------------------------------------------------------------------------
 
-REGION_ID = "区域1"
 LANDING_ZONE = "着陆区"
-ELEVATOR_ID = "ELEV_1"
+ELEVATOR_IDS = ("ELEV_1", "ELEV_2")
 TEMP_SLOT_IDS = tuple("P1-%d" % number for number in range(1, 13))
 HORIZON = float("inf")
 
@@ -35,6 +34,10 @@ state.aircraft = {
     "A01": {"type": "A", "pos": "AIR", "landing_time": 0,  "inbound": False,  "target_slot": None},
     "A02": {"type": "A", "pos": "AIR", "landing_time": 200, "inbound": True, "target_slot": None},
 }
+
+# 资源层需要回传/校验的个体实例 ID（只读）
+state.elevator_ids = ELEVATOR_IDS
+state.temp_slot_ids = TEMP_SLOT_IDS
 
 # ---------------------------------------------------------------------------
 # 3. 根任务与资源
@@ -74,8 +77,12 @@ Resource_List = [
     for slot_id in TEMP_SLOT_IDS
 ]
 Resource_List.append(_reusable(LANDING_ZONE, "着陆区", 1))
-Resource_List.append(_reusable("牵引车1", "牵引车", 1))
-Resource_List.append(_reusable(ELEVATOR_ID, "升降梯", 1))
+# 牵引车：池化资源，9 台共用一条时间轴，不区分个体 ID
+Resource_List.append(_reusable("牵引车", "牵引车", 9))
+# 升降梯：个体资源，每个实例容量 1；顺序决定同刻平局时优先选 ELEV_1
+Resource_List.extend(
+    _reusable(elevator_id, "升降梯", 1) for elevator_id in ELEVATOR_IDS
+)
 Resource_List.append(_reusable("机库", "机库", 20))
 
 # ---------------------------------------------------------------------------

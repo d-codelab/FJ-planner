@@ -174,12 +174,38 @@ def plan(state, tasks, operators, methods, temporal_constraints, resource_lists,
         return format_result, resource_list
 
 
-def _apply_resource_events(task, stn, resource_list, selection, state):
+def _resolve_event_id(event, state, selection):
+    """
+    解析 hold/release 的目标资源 ID。
+    优先级：use_selected -> selection[kind][0]；id_from -> 从算子前状态按路径取值；否则 id。
+    TODO: id_from 目前只走 dict/attr 路径，后续可按需扩展成通用 state 查询。
+    """
+    if event.get('use_selected'):
+        ids = (selection or {}).get(event.get('kind')) or []
+        return ids[0] if ids else None
+
+    path = event.get('id_from')
+    if path is None:
+        return event.get('id')
+
+    value = state
+    for key in path:
+        value = value.get(key) if isinstance(value, dict) else getattr(value, key, None)
+        if value is None:
+            return None
+    return value
+
+
+def _apply_resource_events(task, stn, resource_list, selection, pre_state):
     """
     把 hold/release 事件写入资源时间轴。
+    事件 ID 在算子执行前解析：use_selected 取本次绑定结果，id_from 从算子前状态取值。
     事件时刻取当前 STN 的最早解并钉死，保证最终解与时间轴写入一致。
     """
-    for event in task.get('ResourceEvents', ()):
+    for raw_event in task.get('ResourceEvents', ()):
+        # 复制事件，避免把解析结果写回方法声明的事件字典
+        event = dict(raw_event)
+
         time_field = event.get('time', 'StartTime')
         time_var = task.get(time_field)
         if time_var is None:
@@ -195,9 +221,17 @@ def _apply_resource_events(task, stn, resource_list, selection, state):
         if not stn_consistency:
             return False, stn
 
+        resolved_id = _resolve_event_id(event, pre_state, selection)
+        if resolved_id is None:
+            return False, stn
+
+        event.pop('use_selected', None)
+        event.pop('id_from', None)
+        event['id'] = resolved_id
+
         if not resource_process.apply_resource_event(
                 resource_list, event, event_time, selection=selection,
-                group_of=getattr(state, 'slot_group_of', None)):
+                group_of=getattr(pre_state, 'slot_group_of', None)):
             return False, stn
 
     return True, stn
@@ -346,8 +380,9 @@ def search_operators(state, task, remaining_tasks, operators, methods, plan, dep
         planned_task = task
 
     # hold / release 事件：在 operator 之后执行，EndTime 已被时长约束固定
+    # 事件 ID 从算子前状态解析（算子收到的是 deepcopy，state 未被修改）
     events_ok, new_stn = _apply_resource_events(
-        task, new_stn, resource_list_copy, selection, new_state)
+        task, new_stn, resource_list_copy, selection, state)
     if not events_ok:
         record_resource_backtrack()
         if verbose > 2:

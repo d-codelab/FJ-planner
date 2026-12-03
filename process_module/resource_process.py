@@ -447,13 +447,20 @@ def _deal_multiple_resources(resource_demand, start_time_var, end_time_var, dura
     3. 选择最早可用的复合资源
     4. 更新所有相关资源的时间轴
     返回 (资源约束, selection)。
-    TODO: 暂不支持 mode='select' 与关联组（当前多资源需求为牵引车+升降梯）。
+    mode='select' 已支持（只选位不占用）；关联组在多资源路径中暂不支持。
     """
     resource_types_needed = list(resource_demand.keys())
 
-    def _required_num(kind):
+    def _spec(kind):
+        """把需求值归一化为 (数量, 模式)；裸数字视为数量且模式为 'occupy'"""
         spec = resource_demand[kind]
-        return spec.get('quantity', 1) if isinstance(spec, dict) else spec
+        if isinstance(spec, dict):
+            return spec.get('quantity', 1), spec.get('mode', 'occupy')
+        return spec, 'occupy'
+
+    def _required_num(kind):
+        """只取需求数量，供时间轴过滤使用"""
+        return _spec(kind)[0]
 
     # 步骤1: 构建每种资源的有效资源时间轴集合
     matched_resources = {res_type: [] for res_type in resource_types_needed}
@@ -496,11 +503,13 @@ def _deal_multiple_resources(resource_demand, start_time_var, end_time_var, dura
     selected_resource_ids = min_composite[0]
     min_available_time = min_composite[1]
 
-    # 步骤4: 更新所有相关资源的时间轴
+    # 步骤4: 更新所有相关资源的时间轴（select 模式只选位，不占用）
     for res in resource_list:
         if res.resource_id in selected_resource_ids:
-            res.update_timeline(min_available_time[0], min_available_time[1],
-                                _required_num(res.resource_kind))
+            required_num, mode = _spec(res.resource_kind)
+            if mode != 'select':
+                res.update_timeline(min_available_time[0], min_available_time[1],
+                                    required_num)
 
     # 回传被选中的具体实例 ID（按资源种类分组）
     id_to_kind = {res.resource_id: res.resource_kind for res in resource_list}

@@ -1,8 +1,8 @@
-** TimeCost: 0.0229 s
+** TimeCost: 0.0161 s
 ** Makespan: 1100
 ** 资源时间轴 **
-** P1-1 - Resource Timeline: [(0, 0), (1, 240), (0, inf)]
-** P1-2 - Resource Timeline: [(0, 0), (1, inf)]
+** P1-1 - Resource Timeline: [(0, 0), (1, 60), (0, inf)]
+** P1-2 - Resource Timeline: [(0, 0), (1, 260), (0, 440), (1, inf)]
 ** P1-3 - Resource Timeline: [(0, 0), (1, inf)]
 ** P1-4 - Resource Timeline: [(0, 0), (1, inf)]
 ** P1-5 - Resource Timeline: [(0, 0), (1, inf)]
@@ -14,8 +14,9 @@
 ** P1-11 - Resource Timeline: [(0, 0), (1, inf)]
 ** P1-12 - Resource Timeline: [(0, 0), (1, inf)]
 ** 着陆区 - Resource Timeline: [(0, 0), (0, 60), (1, 200), (0, 260), (1, inf)]
-** 牵引车1 - Resource Timeline: [(0, 0), (1, 440), (0, 1040), (1, inf)]
+** 牵引车 - Resource Timeline: [(0, 0), (9, 440), (8, 1040), (9, inf)]
 ** ELEV_1 - Resource Timeline: [(0, 0), (1, 440), (0, 1100), (1, inf)]
+** ELEV_2 - Resource Timeline: [(0, 0), (1, inf)]
 ** 机库 - Resource Timeline: [(0, 0), (20, inf)]
 ** 有持续时间的动作 **
 ('降落', 'A01', 0, 60)
