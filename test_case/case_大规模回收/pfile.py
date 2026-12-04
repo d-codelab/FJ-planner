@@ -94,6 +94,7 @@ Operators = TIR_Pyhop.get_operators()
 
 start_time = time.time()
 verbose = int(os.environ.get("PLAN_VERBOSE", "0"))
+initial_positions = {ac: info['pos'] for ac, info in state.aircraft.items()}
 result, resource_list = TIR_Pyhop.plan(
     state, TaskList, Operators, Methods, Constraints_List, Resource_List, verbose=verbose
 )
@@ -103,8 +104,38 @@ print("\n** TimeCost: %.4f s" % time_cost)
 
 if result:
     max_finish_time = utils.get_finished_time(result)
-    timed_actions = [item for item in result if item[-1] > item[-2]]
-    instant_actions = [item for item in result if item[-1] == item[-2]]
+
+    # 自行转移/牵引转移不再传 from；按时间顺序回放动作，补回每架飞机的起点位置
+    positions = dict(initial_positions)
+    from_by_action = {}
+    for item in sorted(result, key=lambda x: (x[-2], x[-1])):
+        task_name, ac = item[0], item[1]
+        from_by_action[(task_name, ac, item[-2], item[-1])] = positions.get(ac)
+
+        if task_name == '降落':
+            positions[ac] = '着陆区'
+        elif task_name in ('自行转移', '牵引转移'):
+            positions[ac] = item[2]
+        elif task_name == '入库':
+            positions[ac] = 'HANGAR'
+
+    display_result = []
+    for item in result:
+        task_name, ac = item[0], item[1]
+        key = (task_name, ac, item[-2], item[-1])
+        frm = from_by_action.get(key, '?')
+
+        if task_name == '降落':
+            display_result.append((task_name, ac, frm, '着陆区', item[-2], item[-1]))
+        elif task_name in ('自行转移', '牵引转移'):
+            display_result.append((task_name, ac, frm, item[2], item[-2], item[-1]))
+        elif task_name == '入库':
+            display_result.append((task_name, ac, frm, 'HANGAR', item[-2], item[-1]))
+        else:
+            display_result.append(item)
+
+    timed_actions = [item for item in display_result if item[-1] > item[-2]]
+    instant_actions = [item for item in display_result if item[-1] == item[-2]]
 
     result_path = os.path.join(case_dir, "result.txt")
     with open(result_path, "w", encoding="utf-8") as f:
@@ -123,6 +154,9 @@ if result:
             f.write(str(item) + "\n")
 
     print("结果已写入：", result_path)
+    print("** 动作（from -> to）**")
+    for item in display_result:
+        print(item)
     print("有持续时间的动作数：", len(timed_actions))
     print("零时长动作数：", len(instant_actions))
 else:
