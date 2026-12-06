@@ -13,6 +13,7 @@ COUNT = 0
 BACKTRACK_STATS = {
     'temporal': 0,
     'resource': 0,
+    'instantiation': 0,
 }
 
 
@@ -49,6 +50,38 @@ def declare_methods(task_name, *method_list):
     return methods[task_name]
 
 
+############################################################
+# 实例化规则注册表：rule_name -> provider(state, task, spec)
+#
+# 任务通过 task['Instantiation'] 声明待实例化的参数，例如：
+#   'Instantiation': ({'param_index': 1, 'variable': var, 'kind': 'slot',
+#                      'rule': 'slot_type_match'},)
+# provider 只负责"当前状态下按偏好有哪些候选值"，planner 负责逐个尝试与回溯。
+instantiation_rules = {}
+
+
+def declare_instantiation_rules(**rules):
+    """
+    注册实例化规则。rules: rule_name -> provider callable。
+    重复注册同名规则时后者覆盖（与 operators / methods 一致）。
+    provider 签名: provider(state, task, spec) -> 按偏好排序的值序列。
+    """
+    for name, provider in rules.items():
+        if not callable(provider):
+            raise TypeError('instantiation rule {!r} is not callable'.format(name))
+        instantiation_rules[name] = provider
+    return instantiation_rules
+
+
+def get_instantiation_rules():
+    return instantiation_rules
+
+
+def reset_instantiation_rules():
+    """清空规则注册表（供测试隔离使用）。"""
+    instantiation_rules.clear()
+
+
 def get_operators():
     return operators
 
@@ -62,6 +95,7 @@ def reset_backtrack_stats():
     COUNT = 0
     BACKTRACK_STATS['temporal'] = 0
     BACKTRACK_STATS['resource'] = 0
+    BACKTRACK_STATS['instantiation'] = 0
 
 
 def record_temporal_backtrack():
@@ -72,11 +106,19 @@ def record_resource_backtrack():
     BACKTRACK_STATS['resource'] += 1
 
 
+def record_instantiation_backtrack():
+    """记录一次"换候选"：仅当当前候选失败且还有下一个可试时调用。"""
+    BACKTRACK_STATS['instantiation'] += 1
+
+
 def get_backtrack_stats():
     return {
         'temporal': BACKTRACK_STATS['temporal'],
         'resource': BACKTRACK_STATS['resource'],
-        'total': BACKTRACK_STATS['temporal'] + BACKTRACK_STATS['resource'],
+        'instantiation': BACKTRACK_STATS['instantiation'],
+        'total': (BACKTRACK_STATS['temporal']
+                  + BACKTRACK_STATS['resource']
+                  + BACKTRACK_STATS['instantiation']),
     }
 
 
@@ -163,8 +205,9 @@ def plan(state, tasks, temporal_constraints,  verbose=1):
                 print(format_act)
             if verbose > 0:
                 backtrack_stats = get_backtrack_stats()
-                print("回溯次数统计：时态={0}, 资源={1}, 总计={2}".format(
-                    backtrack_stats['temporal'], backtrack_stats['resource'], backtrack_stats['total']
+                print("回溯次数统计：时态={0}, 资源={1}, 实例化={2}, 总计={3}".format(
+                    backtrack_stats['temporal'], backtrack_stats['resource'],
+                    backtrack_stats['instantiation'], backtrack_stats['total']
                 ))
             return format_result
     else:
@@ -239,10 +282,77 @@ def _apply_resource_events(task,  selection, pre_state, new_state):
     return True 
 
 
-def search_operators(state, task, remaining_tasks, plan, depth,  verbose):
+def _build_candidates(state, task):
     """
-    尝试执行一个原子任务（操作符）。
-    失败时直接返回 False，由上层 seek_plan 偏序回溯，换任务重试。
+    按偏好顺序生成待实例化候选，Candidate 表示为 {param_index: value}。
+    未声明 Instantiation 的任务返回 [{}]，使后续流程与改动前逐位等价。
+    配置错误抛异常；无候选返回空列表。
+    """
+    specs = tuple(task.get('Instantiation') or ())
+    if not specs:
+        return [{}]
+
+    if len(specs) > 1:
+        # TODO: 支持多参数的稳定笛卡尔积（第一维最外层，各维保持偏好顺序）。
+        raise NotImplementedError(
+            'multiple Instantiation specs are not supported yet (task {!r})'.format(
+                task.get('TaskName')))
+
+    spec = specs[0]
+    rule = spec.get('rule')
+    provider = instantiation_rules.get(rule)
+    if provider is None:
+        raise ValueError(
+            'instantiation rule {!r} is not registered (task {!r})'.format(
+                rule, task.get('TaskName')))
+
+    if 'param_index' not in spec:
+        raise ValueError(
+            "Instantiation spec missing 'param_index': {!r}".format(spec))
+    index = spec['param_index']
+    parameters = task.get('Parameters') or ()
+    if not isinstance(index, int) or index < 0 or index >= len(parameters):
+        raise ValueError(
+            'param_index {!r} out of range for task {!r} Parameters {!r}'.format(
+                index, task.get('TaskName'), parameters))
+
+    values = provider(state, task, spec)
+    if values is None:
+        return []
+    try:
+        values = list(values)
+    except TypeError:
+        raise ValueError(
+            'provider for rule {!r} must return an iterable'.format(rule))
+
+    return [{index: value} for value in values]
+
+
+def _bind_params(task, candidate):
+    """
+    把候选值绑定到任务参数，返回 (bound_params, planned_task)。
+    不原地修改 task['Parameters']：任务 dict 在 remaining_tasks 与多次重试间共享。
+    candidate 为空时原样返回，保持无 Instantiation 任务的旧行为。
+    """
+    if not candidate:
+        return task['Parameters'], task
+
+    bound_params = list(task['Parameters'])
+    for index, value in candidate.items():
+        bound_params[index] = value
+    planned_task = dict(task)
+    planned_task['Parameters'] = bound_params
+    return bound_params, planned_task
+
+
+def _apply_candidate(state, task, operator, binding, declared_duration,
+                     candidate, remaining_tasks, plan, depth, verbose):
+    """
+    对单个实例化候选执行一次完整尝试：
+    deepcopy 分支 -> 绑定参数 -> operator / 资源需求 / hold-release 事件 -> 下游 seek_plan。
+
+    成功返回 solution；任何候选相关失败返回 False，由 search_operators 换下一个候选。
+    deepcopy 恰好一次，位于本函数开头。
 
     声明了 ResourceBinding 的任务：
       先由资源层选实例并回传 ID -> 绑定到动作参数 -> 调 operator -> 应用 hold/release 事件。
@@ -251,14 +361,13 @@ def search_operators(state, task, remaining_tasks, plan, depth,  verbose):
     if verbose > 2:
         print('depth {} action {}'.format(depth, task))
 
-    operator = operators[task['TaskName']]
-    binding = task.get('ResourceBinding')
     branch_state = copy.deepcopy(state)
     selection = {}
+    bound_params, planned_task = _bind_params(task, candidate)
 
     if binding:
         # 绑定路径：资源层先选实例，再把选中 ID 写入动作参数
-        # TODO: 选位确定性，同一任务不会枚举其他候选；需换位时再加候选重试或 reserve 模式
+        # TODO: 资源选位仍是确定性单候选；需要替换实例时再引入资源层候选枚举。
         declared_duration = task.get('Duration')
         if declared_duration is None:
             print('** [ResourceBinding] task {} missing Duration **'.format(task['TaskName']))
@@ -290,7 +399,7 @@ def search_operators(state, task, remaining_tasks, plan, depth,  verbose):
             record_resource_backtrack()
             return False 
 
-        bound_params = list(task['Parameters'])
+        bound_params = list(bound_params)
         for kind, index in binding.items():
             ids = selection.get(kind) or []
             if not ids:
@@ -329,7 +438,7 @@ def search_operators(state, task, remaining_tasks, plan, depth,  verbose):
         # 应用动作后，产生新的状态、生成新的时态约束
         new_state, new_constraints, duration = operator(
             branch_state,
-            *task['Parameters'],
+            *bound_params,
             task.get('StartTime'),
             task.get('EndTime'),
             task.get('ResourceDemand')
@@ -379,7 +488,7 @@ def search_operators(state, task, remaining_tasks, plan, depth,  verbose):
                     print('depth {} operator {} resource temporal inconsistency'.format(depth, task['TaskName']))
                 return False
 
-        planned_task = task
+        # planned_task 已由 _bind_params 处理：无候选时为原 task，有候选时是带新参数列表的副本
 
     # hold / release 事件：在 operator 之后执行，EndTime 已被时长约束固定
     # 事件 ID 从算子前状态解析（算子收到的是 deepcopy，state 未被修改）
@@ -397,6 +506,71 @@ def search_operators(state, task, remaining_tasks, plan, depth,  verbose):
          verbose
     )
     return solution
+
+
+def search_operators(state, task, remaining_tasks, plan, depth, verbose):
+    """
+    尝试执行一个原子任务（操作符）：
+    先按 task['Instantiation'] 生成候选，逐个 deepcopy 分支尝试；
+    候选本地失败或下游规划失败都换下一个候选，全部失败才返回 False，
+    由上层 seek_plan 偏序回溯、换任务重试。
+
+    - 未声明 Instantiation 的任务只有一个空候选，行为与改动前一致。
+    - 候选只负责参数绑定；Duration / ResourceDemand / ResourceEvents 仍读 task 声明。
+    """
+    if verbose > 2:
+        print('depth {} action {}'.format(depth, task))
+
+    operator = operators[task['TaskName']]
+
+    binding = task.get('ResourceBinding')
+    declared_duration = task.get('Duration')
+    if binding and declared_duration is None:
+        raise ValueError(
+            '[ResourceBinding] task {!r} missing Duration'.format(task['TaskName']))
+
+    candidates = _build_candidates(state, task)
+    if not candidates:
+        if verbose > 2:
+            print('depth {} task {} has no instantiation candidate'.format(
+                depth, task['TaskName']))
+        return False
+
+    # Instantiation 与 ResourceBinding 不能绑定同一个参数下标（无法决定谁覆盖谁）
+    if binding and candidates[0]:
+        conflict = set(candidates[0]) & set(binding.values())
+        if conflict:
+            raise ValueError(
+                'task {!r} binds parameters {!r} via both Instantiation and '
+                'ResourceBinding'.format(task['TaskName'], sorted(conflict)))
+
+    if verbose > 2 and len(candidates) > 1:
+        print('depth {} task {} has {} candidates'.format(
+            depth, task['TaskName'], len(candidates)))
+
+    for i, candidate in enumerate(candidates):
+        if verbose > 2:
+            print('depth {} task {} candidate {}/{}: {}'.format(
+                depth, task['TaskName'], i + 1, len(candidates), candidate))
+
+        solution = _apply_candidate(
+            state, task, operator, binding, declared_duration,
+            candidate, remaining_tasks, plan, depth, verbose)
+
+        if solution is not False and solution is not None:
+            return solution
+
+        # 只有确实还有下一个候选可试时才计一次"换候选"
+        if i + 1 < len(candidates):
+            record_instantiation_backtrack()
+        if verbose > 2:
+            print('depth {} task {} candidate {} failed'.format(
+                depth, task['TaskName'], i + 1))
+
+    if verbose > 2:
+        print('depth {} task {} all {} candidates failed'.format(
+            depth, task['TaskName'], len(candidates)))
+    return False
 
 
 def search_methods(state, task, remaining_tasks, plan, depth, verbose):
