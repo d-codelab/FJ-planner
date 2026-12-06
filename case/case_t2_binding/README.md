@@ -307,19 +307,19 @@ domain 注册了：
 
 ```python
 def slot_type_match(state, task, spec):
-    ac = task['Parameters'][0]
-    ac_type = state.aircraft[ac]['type']
-    return tuple(
-        slot for slot in state.takeoff_slot_sequence
-        if state.takeoff_slot_type.get(slot) == ac_type
-    )
+    variable = spec.get('variable')
+    if variable is None:
+        return ()
+    values = list(variable.values)
+    random.shuffle(values)
+    return tuple(values)
 
 TIR_Pyhop.declare_instantiation_rules(
     slot_type_match=slot_type_match
 )
 ```
 
-规划器对 `TowTransfer` 的第 1 个参数生成候选：
+规划器对 `TowTransfer` 的第 1 个参数生成候选（随机顺序）：
 
 ```text
 A01 → T01, T02

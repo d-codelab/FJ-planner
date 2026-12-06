@@ -23,7 +23,7 @@ from process_module.temporal_process import TemporalConstraint
 # ---------------------------------------------------------------------------
 
 # 飞行计划：A 型先起飞 2 架，B 型后起飞 2 架
-TAKEOFF_TYPE_SEQUENCE = ['A', 'A', 'B', 'B']
+TAKEOFF_TYPE_SEQUENCE = ['B', 'B', 'A', 'A']
 
 # 先写定 4 个目标机位、4 个临时停机位
 TAKEOFF_SLOT_SEQUENCE = ['T01', 'T02', 'T03', 'T04']
@@ -38,8 +38,8 @@ state = TIR_Pyhop.State('case_t2_binding_initial')
 
 state.aircraft = {
     'A01': {'type': 'A', 'pos': 'P1-1', 'assigned': False},
-    'A02': {'type': 'A', 'pos': 'P1-2', 'assigned': False},
-    'B01': {'type': 'B', 'pos': 'P1-3', 'assigned': False},
+    'B01': {'type': 'B', 'pos': 'P1-2', 'assigned': False},
+    'A02': {'type': 'A', 'pos': 'P1-3', 'assigned': False},
     'B02': {'type': 'B', 'pos': 'P1-4', 'assigned': False},
 }
 
@@ -161,3 +161,12 @@ if __name__ == '__main__':
     verbose = int(os.environ.get('PLAN_VERBOSE', '0'))
     result = TIR_Pyhop.plan(state, TaskList, Constraints_List, verbose=verbose)
     print('result:', result)
+
+    if result:
+        print('\n资源时间轴：')
+        for resource in TIR_Pyhop.FINAL_STATE.Resource_List:
+            print('%s (%s): %s' % (
+                resource.resource_id,
+                resource.resource_kind,
+                resource.quantity_timeline,
+            ))

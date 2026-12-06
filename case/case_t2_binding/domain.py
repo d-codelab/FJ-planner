@@ -11,6 +11,7 @@
 # - 目标机位是否重复不写约束，由 TowTransfer 的前提条件检查并回溯；
 # - 临时位出依赖在顶层方法里转成时间约束。
 
+import random
 from dataclasses import dataclass
 
 from process_module.temporal_process import (
@@ -57,13 +58,17 @@ def build_slot_owner(aircraft, slot_ids):
 
 
 def slot_type_match(state, task, spec):
-    """Instantiation provider：按飞机型号返回目标机位候选，按起飞顺序排列。"""
-    ac = task['Parameters'][0]
-    ac_type = state.aircraft[ac]['type']
-    return tuple(
-        slot for slot in state.takeoff_slot_sequence
-        if state.takeoff_slot_type.get(slot) == ac_type
-    )
+    """Instantiation provider：在变量候选域内随机排列。
+
+    candidate 集合仍严格来自 _make_slot_var 生成的 Var.values；
+    这里只打乱尝试顺序，规划器会按随机顺序逐个尝试，失败换下一个。
+    """
+    variable = spec.get('variable')
+    if variable is None:
+        return ()
+    values = list(variable.values)
+    random.shuffle(values)
+    return tuple(values)
 
 
 def _allowed_slots(ac_type, slot_sequence, slot_type):
