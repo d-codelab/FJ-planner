@@ -4,7 +4,7 @@
 # 当前 v2 规划器还不支持 Var 实例化，因此这版代码只表达需求，暂不保证可运行。
 #
 # 设计：
-# - 飞机列表放在 state.aircraft_pool 中，方法从状态读取，不写死具体飞机；
+# - 飞机只保留 state.aircraft 一份，方法从状态读取，不写死具体飞机；
 # - 顶层方法生成所有飞机的 TowTransfer 任务；
 # - 飞机在任务里是具体实例；
 # - 目标机位 to 是变量，等到原子动作前由规划器实例化；
@@ -13,7 +13,11 @@
 
 from dataclasses import dataclass
 
-from process_module.temporal_process import TemporalConstraint
+from process_module.temporal_process import (
+    TemporalConstraint,
+    get_earliest_can_start_time,
+)
+from process_module.resource_process import get_quantity_at_time
 import htn_planner.TIR_Pyhop as TIR_Pyhop
 
 
@@ -23,6 +27,32 @@ class Var:
     name: str
     values: tuple
     kind: str
+
+
+def build_slot_type(resource_list):
+    """解析“机位 → 型号”。pfile 调用后放入 state。"""
+    return {
+        resource.resource_id: resource.attributes['type']
+        for resource in resource_list
+        if resource.resource_kind == '机位'
+    }
+
+
+def build_slot_resources(resource_list):
+    """解析“机位 ID → 资源对象”，供 TowTransfer 查询。"""
+    return {
+        resource.resource_id: resource
+        for resource in resource_list
+        if resource.resource_kind == '机位'
+    }
+
+
+def build_slot_owner(aircraft, slot_ids):
+    """解析全局“停机位 → 飞机”关系，空位为 None。"""
+    owner = {slot: None for slot in slot_ids}
+    for ac, info in aircraft.items():
+        owner[info['pos']] = ac
+    return owner
 
 
 def _allowed_slots(ac_type, slot_sequence, slot_type):
@@ -53,7 +83,7 @@ def _timepoints(ac, count):
     )
 
 
-def _add_exit_dependency_constraints(state, ac_times, temp_slot_owner, st):
+def _add_exit_dependency_constraints(state, ac_times, slot_owner, st):
     """把临时位出依赖转成任务开始时间约束。
 
     - 没有依赖的飞机可以同刻开始；
@@ -67,7 +97,7 @@ def _add_exit_dependency_constraints(state, ac_times, temp_slot_owner, st):
             continue
 
         for dep_slot in deps:
-            dep_ac = temp_slot_owner.get(dep_slot)
+            dep_ac = slot_owner.get(dep_slot)
             if dep_ac and dep_ac in ac_times:
                 dep_st, dep_et, _ = ac_times[dep_ac]
                 constraints.append(TemporalConstraint(ac_st, dep_et, 0))
@@ -78,10 +108,17 @@ def M_TakeoffPreparation(state, takeoff_type_sequence,
                           st=None, et=None, count=0, res=None):
     """TakeoffPreparation(起飞类型顺序) → TowTransfer ×N
 
-    飞机列表从 state.aircraft_pool 读取，不再作为任务参数传入。
+    飞机列表从 state.aircraft 读取，不再单独维护 aircraft_pool。
     takeoff_type_sequence 例：['A', 'A', 'B', 'B']。
     """
-    aircraft_pool = getattr(state, 'aircraft_pool', ())
+    aircraft_pool = [
+        {
+            'id': ac,
+            'type': info['type'],
+            'temp_slot': info['pos'],
+        }
+        for ac, info in state.aircraft.items()
+    ]
     if not aircraft_pool:
         return False, []
     if len(aircraft_pool) != len(takeoff_type_sequence):
@@ -91,11 +128,9 @@ def M_TakeoffPreparation(state, takeoff_type_sequence,
     if len(slot_sequence) != len(takeoff_type_sequence):
         return False, []
 
-    slot_type = dict(zip(slot_sequence, takeoff_type_sequence))
-    temp_slot_owner = {
-        item['temp_slot']: item['id']
-        for item in aircraft_pool
-    }
+    # 机位型号、全局停机位占用都在 pfile 中解析后放进 state
+    slot_type = state.takeoff_slot_type
+    slot_owner = state.slot_owner
 
     subtasks = []
     ac_times = {}
@@ -132,7 +167,7 @@ def M_TakeoffPreparation(state, takeoff_type_sequence,
     # 2. 把临时位出依赖和父任务时间窗口转成时态约束
     constraints = []
     constraints += _add_exit_dependency_constraints(
-        state, ac_times, temp_slot_owner, st
+        state, ac_times, slot_owner, st
     )
     for ac_st, ac_et, _ in ac_times.values():
         constraints.append(TemporalConstraint(ac_et, et, 0))
@@ -145,19 +180,25 @@ def M_TakeoffPreparation(state, takeoff_type_sequence,
 def TowTransfer(state, ac, to, st=None, et=None, resource=None):
     """牵引转移：ac 是具体飞机，to 由规划器实例化。
 
-    目标位不重复不靠全局约束，靠这里检查 state.takeoff_slots：
-    - to 已被占用 → 返回 False，规划器回溯尝试下一个候选机位；
+    目标位不重复不靠全局约束，靠这里检查目标机位资源的数量时间轴：
+    - to 已占用（时间轴数量不足）→ 返回 False，规划器回溯换候选机位；
     - to 型号不匹配 → 返回 False。
     """
     if isinstance(to, Var) or to is None:
         return False, [], 0
     if state.aircraft[ac].get('assigned'):
         return False, [], 0
-    if to not in state.takeoff_slots:
+
+    slot_res = state.slot_resources.get(to)
+    if slot_res is None:
         return False, [], 0
-    if state.takeoff_slots[to] is not None:
+    if slot_res.attributes.get('type') != state.aircraft[ac]['type']:
         return False, [], 0
-    if state.takeoff_slot_types.get(to) != state.aircraft[ac]['type']:
+
+    start = get_earliest_can_start_time(state.stn, st)
+    if start == float('inf'):
+        return False, [], 0
+    if get_quantity_at_time(slot_res.quantity_timeline, start) < 1:
         return False, [], 0
 
     duration = 600
@@ -166,9 +207,15 @@ def TowTransfer(state, ac, to, st=None, et=None, resource=None):
         TemporalConstraint(et, st, -duration),
     ]
 
+    frm = state.aircraft[ac]['pos']
+    if frm in state.slot_owner:
+        state.slot_owner[frm] = None
+
     state.aircraft[ac]['assigned'] = True
     state.aircraft[ac]['pos'] = to
-    state.takeoff_slots[to] = ac
+    state.slot_owner[to] = ac
+    # 目标机位从现在开始占用，后续由起飞/释放动作再处理
+    slot_res.update_timeline(start, float('inf'), 1)
     return state, constraints, duration
 
 

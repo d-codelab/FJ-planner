@@ -19,24 +19,19 @@ from process_module.temporal_process import TemporalConstraint
 
 
 # ---------------------------------------------------------------------------
-# 1. 输入：飞机列表放入状态，domain 不再通过任务参数接收
+# 1. 输入：飞行计划与目标机位顺序
 # ---------------------------------------------------------------------------
-
-AIRCRAFT_POOL = [
-    {'id': 'A01', 'type': 'A', 'temp_slot': 'P1-1'},
-    {'id': 'A02', 'type': 'A', 'temp_slot': 'P1-2'},
-    {'id': 'B01', 'type': 'B', 'temp_slot': 'P1-3'},
-    {'id': 'B02', 'type': 'B', 'temp_slot': 'P1-4'},
-]
 
 # 飞行计划：A 型先起飞 2 架，B 型后起飞 2 架
 TAKEOFF_TYPE_SEQUENCE = ['A', 'A', 'B', 'B']
 
+# 先写定 4 个目标机位、4 个临时停机位
 TAKEOFF_SLOT_SEQUENCE = ['T01', 'T02', 'T03', 'T04']
+TEMP_SLOT_IDS = ('P1-1', 'P1-2', 'P1-3', 'P1-4')
 
 
 # ---------------------------------------------------------------------------
-# 2. 状态
+# 2. 状态：飞机只保留一份
 # ---------------------------------------------------------------------------
 
 state = TIR_Pyhop.State('case_t2_binding_initial')
@@ -48,28 +43,15 @@ state.aircraft = {
     'B02': {'type': 'B', 'pos': 'P1-4', 'assigned': False},
 }
 
-# 飞机变量列表放到状态里，由 domain 读取，不再作为任务参数传递
-state.aircraft_pool = AIRCRAFT_POOL
+state.temp_slot_ids = TEMP_SLOT_IDS
+state.takeoff_slot_sequence = TAKEOFF_SLOT_SEQUENCE
 
-# 临时位出依赖
+# 临时位出依赖先放在 state 里
 state.temp_slot_exit_deps = {
     'P1-1': (),
     'P1-2': ('P1-1',),
     'P1-3': (),
     'P1-4': ('P1-3',),
-}
-
-# 起飞顺序 → 固定目标机位
-state.takeoff_slot_sequence = TAKEOFF_SLOT_SEQUENCE
-
-# 目标机位对应机型，由起飞类型顺序决定
-state.takeoff_slot_types = dict(
-    zip(TAKEOFF_SLOT_SEQUENCE, TAKEOFF_TYPE_SEQUENCE)
-)
-
-# 目标机位占用：None 表示空；原子动作 TowTransfer 检查并写入
-state.takeoff_slots = {
-    slot: None for slot in TAKEOFF_SLOT_SEQUENCE
 }
 
 
@@ -86,10 +68,39 @@ def _reusable(resource_id, resource_kind, quantity):
     )
 
 
-# 当前只把牵引车作为资源；机位由 state.takeoff_slots 记录占用
+# 牵引车资源
+tug = _reusable('TUG1', 'Tug', 2)
+
+# 四个目标机位资源，属性在这里直接写定
+slot_t01 = _reusable('T01', '机位', 1)
+slot_t01.attributes = {'type': 'A', 'depth': 1}
+
+slot_t02 = _reusable('T02', '机位', 1)
+slot_t02.attributes = {'type': 'A', 'depth': 2}
+
+slot_t03 = _reusable('T03', '机位', 1)
+slot_t03.attributes = {'type': 'B', 'depth': 3}
+
+slot_t04 = _reusable('T04', '机位', 1)
+slot_t04.attributes = {'type': 'B', 'depth': 4}
+
 state.Resource_List = [
-    _reusable('TUG1', 'Tug', 2),
+    tug,
+    slot_t01,
+    slot_t02,
+    slot_t03,
+    slot_t04,
 ]
+
+# 全局停机位：临时位 + 目标位；空位记 None
+state.all_slot_ids = tuple(state.temp_slot_ids) + tuple(TAKEOFF_SLOT_SEQUENCE)
+
+# 由 domain 提供的解析函数生成，供方法只读
+state.takeoff_slot_type = domain.build_slot_type(state.Resource_List)
+state.slot_resources = domain.build_slot_resources(state.Resource_List)
+state.slot_owner = domain.build_slot_owner(
+    state.aircraft, state.all_slot_ids
+)
 
 
 # ---------------------------------------------------------------------------
@@ -99,7 +110,6 @@ state.Resource_List = [
 TaskList = [
     {
         'TaskName': 'TakeoffPreparation',
-        # 飞机列表由 state.aircraft_pool 提供，不再作为任务参数
         'Parameters': [TAKEOFF_TYPE_SEQUENCE],
         'StartTime': 'T2_st',
         'EndTime': 'T2_et',
