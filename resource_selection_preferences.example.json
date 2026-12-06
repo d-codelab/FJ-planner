@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "scenario": "warehouse_staging_example",
+  "rule": {
+    "id": "ordered_staging",
+    "resource_kind": "StagingBay",
+    "position_order": ["PACK-03", "PACK-01", "PACK-02"],
+    "selection": {
+      "type_match": "required_type_at_position",
+      "minimum_available_quantity": 1,
+      "return_all_matches": true,
+      "order_by": "position_order"
+    },
+    "release": {
+      "require_free_predecessors": true
+    }
+  },
+  "example": {
+    "required_type_sequence": ["tray", "box", "tray"],
+    "requested_type": "tray",
+    "initial_resources": [
+      { "id": "BUFFER-01", "kind": "StagingBay", "capacity": 1, "available": 0 },
+      { "id": "PACK-03", "kind": "StagingBay", "capacity": 1, "available": 1 },
+      { "id": "PACK-01", "kind": "StagingBay", "capacity": 1, "available": 1 },
+      { "id": "PACK-02", "kind": "StagingBay", "capacity": 1, "available": 1 }
+    ],
+    "expected_candidate_ids": ["PACK-03", "PACK-02"]
+  }
+}
