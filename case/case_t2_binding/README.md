@@ -10,8 +10,9 @@
 - 顶层分解生成所有飞机的 `TowTransfer` 任务；
 - 飞机在任务里已经是具体实例；
 - 目标机位 `to` 是变量，等原子动作执行前由规划器实例化；
-- 目标机位作为资源，用资源时间轴维护占用；
+- 临时停机位和目标机位都作为资源，用资源时间轴统一维护占用；
 - 目标机位是否重复不写全局约束，由 `TowTransfer` 检查目标位资源时间轴并回溯；
+- 转移时同时释放当前机位、占用目标机位。
 - 临时位出依赖在顶层分解中转成任务开始时间约束。
 
 ## 2. 文件
@@ -77,39 +78,51 @@ state.temp_slot_exit_deps = {
 - A02 要等 A01 离开；
 - B02 要等 B01 离开。
 
-### 3.5 目标机位资源
+### 3.5 统一机位资源
 
-先写定 4 个目标机位资源：
+临时停机位和目标机位都作为 `机位` 资源：
 
 ```python
 slot_t01 = _reusable('T01', '机位', 1)
-slot_t01.attributes = {'type': 'A', 'depth': 1}
+slot_t01.attributes = {'role': 'target', 'type': 'A', 'depth': 1}
 
 slot_t02 = _reusable('T02', '机位', 1)
-slot_t02.attributes = {'type': 'A', 'depth': 2}
+slot_t02.attributes = {'role': 'target', 'type': 'A', 'depth': 2}
 
 slot_t03 = _reusable('T03', '机位', 1)
-slot_t03.attributes = {'type': 'B', 'depth': 3}
+slot_t03.attributes = {'role': 'target', 'type': 'B', 'depth': 3}
 
 slot_t04 = _reusable('T04', '机位', 1)
-slot_t04.attributes = {'type': 'B', 'depth': 4}
+slot_t04.attributes = {'role': 'target', 'type': 'B', 'depth': 4}
+
+temp_p11 = ResourceModel('P1-1', '机位', ResourceType.REUSABLE, [(0,0),(0,inf)])
+temp_p11.attributes = {'role': 'temp', 'depth': 1}
+
+temp_p12 = ResourceModel('P1-2', '机位', ResourceType.REUSABLE, [(0,0),(0,inf)])
+temp_p12.attributes = {'role': 'temp', 'depth': 2}
+
+temp_p13 = ResourceModel('P1-3', '机位', ResourceType.REUSABLE, [(0,0),(0,inf)])
+temp_p13.attributes = {'role': 'temp', 'depth': 3}
+
+temp_p14 = ResourceModel('P1-4', '机位', ResourceType.REUSABLE, [(0,0),(0,inf)])
+temp_p14.attributes = {'role': 'temp', 'depth': 4}
 
 state.Resource_List = [
     _reusable('TUG1', 'Tug', 2),
-    slot_t01,
-    slot_t02,
-    slot_t03,
-    slot_t04,
+    slot_t01, slot_t02, slot_t03, slot_t04,
+    temp_p11, temp_p12, temp_p13, temp_p14,
 ]
 ```
 
-每个目标机位：
+每个机位：
 
 - `resource_kind='机位'`；
 - 容量 1；
-- `attributes.type` 记录允许的飞机型号；
-- `attributes.depth` 记录机位深度；
-- 占用通过 `quantity_timeline` 维护。
+- `attributes.role` 区分 `target` / `temp`；
+- 目标位有 `attributes.type`，用于机型匹配；
+- 所有位都有 `attributes.depth`；
+- 占用通过 `quantity_timeline` 维护；
+- 临时位初始被飞机占用，初始数量为 0；目标位初始数量为 1。
 
 **机位深度**是一个序号属性：
 
@@ -118,7 +131,7 @@ state.Resource_List = [
 - 它不直接表示时间，也不直接表示距离，而是给资源层/规划器做优先级排序用；
 - 例如先安排浅位、后安排深位，或者浅位优先给先起飞的飞机。
 
-### 3.6 目标机位时间轴规则
+### 3.6 机位时间轴规则
 
 `ResourceModel.quantity_timeline` 的格式是：
 
@@ -274,8 +287,11 @@ TowTransfer(B02, Var(T03, T04))
   - 能找到对应的机位资源；
   - 机位资源属性中的型号与飞机型号匹配；
   - 机位资源在任务开始时刻数量 >= 1；
+  - 当前机位资源存在；
 - 目标位冲突时返回 `False`，由规划器回溯尝试下一个候选机位；
-- 成功时调用机位资源的 `update_timeline(start, inf, 1)`，把占用写入资源时间轴。
+- 成功时：
+  - 当前机位 `update_timeline(start, inf, -1)`，释放当前机位；
+  - 目标机位 `update_timeline(start, inf, 1)`，占用目标机位。
 
 ## 6. 规划器实例化规则
 
@@ -345,5 +361,6 @@ B02 的临时位 P1-4 依赖 P1-3
 
 - 目标机位已经是资源，但占用目前由 `TowTransfer` 手动更新资源时间轴，还不是完整的 `ResourceDemand` / `ResourceEvents` 链路；
 - 目标机位选择由规划器变量实例化完成，不是资源层按属性选位；
-- 临时位本身还没有资源化，临时位出依赖仍通过 `state.temp_slot_exit_deps` 表达；
+- 临时位和目标位都已经是资源，但初始临时位占用和转移释放仍由 `TowTransfer` 手动写时间轴；
+- 临时位出依赖仍通过 `state.temp_slot_exit_deps` 表达；
 - 机位属性目前只包含型号和深度，保障能力等后续再补。

@@ -73,16 +73,41 @@ tug = _reusable('TUG1', 'Tug', 2)
 
 # 四个目标机位资源，属性在这里直接写定
 slot_t01 = _reusable('T01', '机位', 1)
-slot_t01.attributes = {'type': 'A', 'depth': 1}
+slot_t01.attributes = {'role': 'target', 'type': TAKEOFF_TYPE_SEQUENCE[0], 'depth': 1}
 
 slot_t02 = _reusable('T02', '机位', 1)
-slot_t02.attributes = {'type': 'A', 'depth': 2}
+slot_t02.attributes = {'role': 'target', 'type': TAKEOFF_TYPE_SEQUENCE[1], 'depth': 2}
 
 slot_t03 = _reusable('T03', '机位', 1)
-slot_t03.attributes = {'type': 'B', 'depth': 3}
+slot_t03.attributes = {'role': 'target', 'type': TAKEOFF_TYPE_SEQUENCE[2], 'depth': 3}
 
 slot_t04 = _reusable('T04', '机位', 1)
-slot_t04.attributes = {'type': 'B', 'depth': 4}
+slot_t04.attributes = {'role': 'target', 'type': TAKEOFF_TYPE_SEQUENCE[3], 'depth': 4}
+
+# 四个临时停机位也作为资源；初始被飞机占用，所以数量为 0
+temp_p11 = ResourceModel(
+    'P1-1', '机位', ResourceType.REUSABLE,
+    [(0, 0), (0, float('inf'))],
+)
+temp_p11.attributes = {'role': 'temp', 'depth': 1}
+
+temp_p12 = ResourceModel(
+    'P1-2', '机位', ResourceType.REUSABLE,
+    [(0, 0), (0, float('inf'))],
+)
+temp_p12.attributes = {'role': 'temp', 'depth': 2}
+
+temp_p13 = ResourceModel(
+    'P1-3', '机位', ResourceType.REUSABLE,
+    [(0, 0), (0, float('inf'))],
+)
+temp_p13.attributes = {'role': 'temp', 'depth': 3}
+
+temp_p14 = ResourceModel(
+    'P1-4', '机位', ResourceType.REUSABLE,
+    [(0, 0), (0, float('inf'))],
+)
+temp_p14.attributes = {'role': 'temp', 'depth': 4}
 
 state.Resource_List = [
     tug,
@@ -90,6 +115,10 @@ state.Resource_List = [
     slot_t02,
     slot_t03,
     slot_t04,
+    temp_p11,
+    temp_p12,
+    temp_p13,
+    temp_p14,
 ]
 
 # 全局停机位：临时位 + 目标位；空位记 None

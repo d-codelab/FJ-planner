@@ -35,6 +35,7 @@ def build_slot_type(resource_list):
         resource.resource_id: resource.attributes['type']
         for resource in resource_list
         if resource.resource_kind == '机位'
+        and resource.attributes.get('role') == 'target'
     }
 
 
@@ -218,14 +219,18 @@ def TowTransfer(state, ac, to, st=None, et=None, resource=None):
     ]
 
     frm = state.aircraft[ac]['pos']
-    if frm in state.slot_owner:
-        state.slot_owner[frm] = None
+    frm_res = state.slot_resources.get(frm)
+    if frm_res is None:
+        return False, [], 0
+
+    # 开始时释放当前机位，占用目标机位
+    frm_res.update_timeline(start, float('inf'), -1)
+    slot_res.update_timeline(start, float('inf'), 1)
 
     state.aircraft[ac]['assigned'] = True
     state.aircraft[ac]['pos'] = to
+    state.slot_owner[frm] = None
     state.slot_owner[to] = ac
-    # 目标机位从现在开始占用，后续由起飞/释放动作再处理
-    slot_res.update_timeline(start, float('inf'), 1)
     return state, constraints, duration
 
 
