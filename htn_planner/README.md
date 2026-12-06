@@ -173,8 +173,7 @@ TIR_Pyhop.declare_instantiation_rules(slot_type_match=slot_type_match)
 
 ### 5.2 依赖其他模块
 
-- [ ] **domain 注册 `slot_type_match`**（第 ① 项）：补上后 `case_t2_binding`
-      可直接运行，不再需要测试内桩 provider。
+- [x] **domain 注册 `slot_type_match`**（第 ① 项）：`case_t2_binding` 已注册并可直接运行。
 - [ ] **`ResourceEvents` 下沉为 domain 虚拟算子**（`plan.md` 阶段三）：
       删除 `_apply_resource_events`，改为 `hold_slot` / `release_slot` 零时长原子任务。
 - [ ] **reserve / occupy / release 语义**（第 ② 项）：当前 `hold` 扣 `[t, ∞)`、

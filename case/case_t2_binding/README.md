@@ -1,6 +1,6 @@
 # case_t2_binding —— T2 起飞准备（变量实例化版）
 
-> 状态：**代码已写好，但当前 v2 规划器还不支持 `Var` 实例化，暂不保证跑通。**
+> 状态：**当前 refactor-dev 规划器已支持 Instantiation 候选循环；本算例已注册 `slot_type_match` 规则，可以运行。**
 
 ## 1. 目的
 
@@ -277,41 +277,73 @@ TowTransfer(B02, Var(T03, T04))
 - 目标位冲突时返回 `False`，由规划器回溯尝试下一个候选机位；
 - 成功时调用机位资源的 `update_timeline(start, inf, 1)`，把占用写入资源时间轴。
 
-## 6. 规划器还需要补什么
+## 6. 规划器实例化规则
 
-当前 `htn_planner/TIR_Pyhop.py` 还不支持 `Var` 实例化。后续需要：
+当前规划器已经支持：
 
-1. 允许任务 `Parameters` 中出现 `Var`；
-2. 在调用操作符前枚举 `Var.values`；
-3. 依据任务里的 `Instantiation` 元数据绑定参数；
-4. 绑定失败时回溯，尝试下一个候选值；
-5. 支持动态前提条件（目标位已占用时换候选）；
-6. 支持操作符修改资源时间轴后的分支回溯。
+1. 任务 `Parameters` 中出现 `Var`；
+2. 读取任务 `Instantiation` 元数据；
+3. 通过注册的规则生成候选；
+4. 逐个候选尝试，失败后换下一个；
+5. 候选绑定参数后再调用操作符。
 
-## 7. 预期结果
+domain 注册了：
 
-如果规划器支持实例化，可能得到：
+```python
+def slot_type_match(state, task, spec):
+    ac = task['Parameters'][0]
+    ac_type = state.aircraft[ac]['type']
+    return tuple(
+        slot for slot in state.takeoff_slot_sequence
+        if state.takeoff_slot_type.get(slot) == ac_type
+    )
 
-```text
-TowTransfer(A01, T02)
-TowTransfer(A02, T01)
-TowTransfer(B01, T04)
-TowTransfer(B02, T03)
+TIR_Pyhop.declare_instantiation_rules(
+    slot_type_match=slot_type_match
+)
 ```
 
-此时起飞顺序由目标位决定：
+规划器对 `TowTransfer` 的第 1 个参数生成候选：
 
 ```text
-T01 → A02
-T02 → A01
-T03 → B02
-T04 → B01
+A01 → T01, T02
+A02 → T01, T02
+B01 → T03, T04
+B02 → T03, T04
+```
+
+如果候选目标位已被占用，`TowTransfer` 返回失败，规划器换下一个候选。
+
+## 7. 当前运行结果
+
+当前实际运行结果：
+
+```text
+('TowTransfer', 'A01', 'T01', 0, 600)
+('TowTransfer', 'A02', 'T02', 600, 1200)
+('TowTransfer', 'B01', 'T03', 0, 600)
+('TowTransfer', 'B02', 'T04', 600, 1200)
+```
+
+目标位决定起飞顺序：
+
+```text
+T01 → A01
+T02 → A02
+T03 → B01
+T04 → B02
+```
+
+A02 和 B02 分别晚 600 秒开始，是因为：
+
+```text
+A02 的临时位 P1-2 依赖 P1-1
+B02 的临时位 P1-4 依赖 P1-3
 ```
 
 ## 8. 当前限制
 
-- 规划器未实现 `Var` 实例化，直接运行会失败；
 - 目标机位已经是资源，但占用目前由 `TowTransfer` 手动更新资源时间轴，还不是完整的 `ResourceDemand` / `ResourceEvents` 链路；
-- 目标机位选择仍由规划器变量实例化完成，不是资源层按属性选位；
+- 目标机位选择由规划器变量实例化完成，不是资源层按属性选位；
 - 临时位本身还没有资源化，临时位出依赖仍通过 `state.temp_slot_exit_deps` 表达；
 - 机位属性目前只包含型号和深度，保障能力等后续再补。

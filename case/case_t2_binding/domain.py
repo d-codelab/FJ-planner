@@ -55,6 +55,16 @@ def build_slot_owner(aircraft, slot_ids):
     return owner
 
 
+def slot_type_match(state, task, spec):
+    """Instantiation provider：按飞机型号返回目标机位候选，按起飞顺序排列。"""
+    ac = task['Parameters'][0]
+    ac_type = state.aircraft[ac]['type']
+    return tuple(
+        slot for slot in state.takeoff_slot_sequence
+        if state.takeoff_slot_type.get(slot) == ac_type
+    )
+
+
 def _allowed_slots(ac_type, slot_sequence, slot_type):
     """按飞机型号筛选目标机位候选值。"""
     return tuple(
@@ -225,3 +235,4 @@ def TowTransfer(state, ac, to, st=None, et=None, resource=None):
 
 TIR_Pyhop.declare_methods('TakeoffPreparation', M_TakeoffPreparation)
 TIR_Pyhop.declare_operators(TowTransfer)
+TIR_Pyhop.declare_instantiation_rules(slot_type_match=slot_type_match)

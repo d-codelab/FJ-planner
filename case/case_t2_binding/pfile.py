@@ -128,8 +128,7 @@ Constraints_List = [
 # ---------------------------------------------------------------------------
 
 if __name__ == '__main__':
-    # TODO: 当前规划器还不支持 Var 实例化。
-    # 实例化实现后，顶层任务里的 to 会在 TowTransfer 调用前绑定成具体机位。
+    # 规划器已支持 Instantiation：TowTransfer 的 to 会在调用前绑定成具体机位。
     verbose = int(os.environ.get('PLAN_VERBOSE', '0'))
     result = TIR_Pyhop.plan(state, TaskList, Constraints_List, verbose=verbose)
     print('result:', result)
