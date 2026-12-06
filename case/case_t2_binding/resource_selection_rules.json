@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "scenario_id": "civil_apron_transfer",
+  "initial_state": {
+    "stands": [
+      { "id": "S01", "capacity": 1 },
+      { "id": "S02", "capacity": 1 },
+      { "id": "S03", "capacity": 1 },
+      { "id": "S04", "capacity": 1 },
+      { "id": "T01", "capacity": 1 },
+      { "id": "T02", "capacity": 1 },
+      { "id": "T03", "capacity": 1 },
+      { "id": "T04", "capacity": 1 }
+    ],
+    "aircraft": [
+      { "id": "B01", "type": "B", "position": "S01" },
+      { "id": "A01", "type": "A", "position": "S02" },
+      { "id": "A02", "type": "A", "position": "S03" },
+      { "id": "B02", "type": "B", "position": "S04" }
+    ]
+  },
+  "selection_rules": {
+    "slot_type_match": {
+      "resource_kind": "ParkingStand",
+      "target_order": ["T01", "T02", "T03", "T04"],
+      "type_sequence_input": "required_type_sequence",
+      "minimum_available_quantity": 1,
+      "return_mode": "all",
+      "candidate_order": "target_order"
+    }
+  },
+  "exit_dependencies": {
+    "T01": [],
+    "T02": ["T01"],
+    "T03": ["T01", "T02"],
+    "T04": ["T01", "T02", "T03"]
+  },
+  "examples": [
+    {
+      "name": "两类机型交替",
+      "rule_id": "slot_type_match",
+      "required_type_sequence": ["A", "B", "A", "B"],
+      "aircraft_id": "A01",
+      "expected_candidates": ["T01", "T03"]
+    },
+    {
+      "name": "同类机型对应相邻目标位",
+      "rule_id": "slot_type_match",
+      "required_type_sequence": ["B", "A", "A", "B"],
+      "aircraft_id": "A01",
+      "expected_candidates": ["T02", "T03"]
+    }
+  ]
+}
