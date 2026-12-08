@@ -20,6 +20,25 @@ class Var:
 # 通用辅助
 # ---------------------------------------------------------------------------
 
+def active_slots(state):
+    """本任务可用的工位集合。
+
+    资源规则尚未配置完整时，全量工位会让候选数过多、搜索空间爆炸。
+    scenario 按任务给出 state.active_slot_ids，这里统一取用；
+    若未给出则退回全量 slot_ids。
+    """
+    ids = getattr(state, 'active_slot_ids', None)
+    if ids is None:
+        return tuple(state.slot_ids)
+    return tuple(ids)
+
+
+def active_temp_slots(state):
+    """本任务可用的中转位，限定在 active_slots 内。"""
+    active = set(active_slots(state))
+    return tuple(slot for slot in state.temp_slot_ids if slot in active)
+
+
 def earliest_resource_start(state, resource, st, duration=1, quantity=1):
     earliest = get_earliest_can_start_time(state.stn, st)
     if earliest == float('inf'):
@@ -170,7 +189,7 @@ def p_slot_fuel_port(state, slot, port):
 def p_one_stop_available(state, ac):
     return any(
         p_slot_one_stop(state, slot) and p_slot_support_ok(state, ac, slot)
-        for slot in state.slot_ids
+        for slot in active_slots(state)
     )
 
 
@@ -193,7 +212,7 @@ def one_stop_slot(state, task, spec):
     ac = spec['args']['aircraft']
     st = task.get('StartTime')
     candidates = [
-        slot for slot in state.slot_ids
+        slot for slot in active_slots(state)
         if p_slot_one_stop(state, slot)
         and p_slot_support_ok(state, ac, slot)
     ]
@@ -206,7 +225,7 @@ def one_stop_slot(state, task, spec):
 def temp_slot(state, task, spec):
     st = task.get('StartTime')
     return tuple(sorted(
-        state.temp_slot_ids,
+        active_temp_slots(state),
         key=lambda slot: (
             resource_rank(state, state.slot_resources[slot], st, float('inf')),
             state.slot_depth.get(slot, 0),
@@ -218,7 +237,7 @@ def support_slot_for_tow(state, task, spec):
     ac = spec['args']['aircraft']
     st = task.get('StartTime')
     candidates = [
-        slot for slot in state.slot_ids
+        slot for slot in active_slots(state)
         if p_slot_capability_ok(state, ac, slot)
     ]
     return tuple(sorted(candidates, key=lambda slot: (
@@ -847,9 +866,19 @@ def p_slot_mutex_ok(state, slot):
     return True
 
 
+def p_slot_is_temp(state, slot):
+    """工位可兼任中转位：role 为 temp，或属性 is_temp 为真。"""
+    resource = state.position_resources.get(slot)
+    if resource is None:
+        return False
+    if resource.attributes.get('role') == 'temp':
+        return True
+    return bool(resource.attributes.get('is_temp', False))
+
+
 def p_slot_layout_ok(state, slot):
     return (
-        p_slot_role(state, slot, 'temp')
+        p_slot_is_temp(state, slot)
         and p_slot_entry_ok(state, slot)
         and p_slot_exit_ok(state, slot)
         and p_slot_mutex_ok(state, slot)
@@ -858,7 +887,7 @@ def p_slot_layout_ok(state, slot):
 
 def temp_slot_inner_first(state, task, spec):
     candidates = [
-        slot for slot in state.temp_slot_ids
+        slot for slot in active_temp_slots(state)
         if p_slot_layout_ok(state, slot)
     ]
     candidates.sort(key=lambda slot: p_slot_depth(state, slot), reverse=True)
