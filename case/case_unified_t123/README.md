@@ -16,8 +16,14 @@
 | `task_input.py` | 任务输入：T1 波次、T2 起飞顺序、T3 飞行计划 |
 | `domain.py` | T1/T2/T3 的谓词、provider、方法、操作符 |
 | `pfile.py` | 启动文件：构造 state，选择根任务，调用规划器 |
+| `resource_rules.py` | 规则加载：读 `rules/*.json`，做结构校验，供 domain 查询 |
+| `rules/` | **规则配置目录**：进/出依赖、发车位、转场位、回收区、展翼、服务资源 |
+| `rules/README.md` | 规则文件字段说明与修改方法 |
 | `README.md` | 输入说明、运行方式、限制 |
 | `README_scenario.md` | scenario.py 中 state 和资源字段的详细说明 |
+
+规则不写在代码里：`rules/` 下按类别拆成 6 个 JSON，外部单独改某个文件即可生效，
+详见 [`rules/README.md`](rules/README.md)。
 
 ## 2. 场景输入 vs 任务输入
 

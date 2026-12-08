@@ -1,5 +1,10 @@
-"""T3 波次轮转领域：方法、操作符、谓词和实例化规则。"""
+"""T3 波次轮转领域：方法、操作符、谓词和实例化规则。
 
+资源规则从 rules/ 目录下的 JSON 读取（见 resource_rules.py），
+外部改 JSON 即可调整筛选条件，无需改代码。
+"""
+
+import os
 from dataclasses import dataclass
 
 from process_module.temporal_process import (
@@ -7,6 +12,10 @@ from process_module.temporal_process import (
     get_earliest_can_start_time,
 )
 import htn_planner.TIR_Pyhop as TIR_Pyhop
+import resource_rules
+
+
+RULES = resource_rules.get_rules()
 
 
 @dataclass(frozen=True)
@@ -193,15 +202,22 @@ def p_one_stop_available(state, ac):
     )
 
 
+def neighbor_types(state, slot):
+    """收集邻位上已停放单元的型号，用于展翼判定。"""
+    types = set()
+    for neighbor in RULES.wing_neighbors(slot):
+        other = state.slot_owner.get(neighbor)
+        if other is not None:
+            types.add(state.aircraft[other]['type'])
+    return types
+
+
 def p_wing_clear_here(state, ac):
+    """能否原地展翼。规则来自 rules/wing_spread.json。"""
     slot = state.aircraft[ac]['pos']
     ac_type = state.aircraft[ac]['type']
-    for neighbor in state.slot_neighbors.get(slot, ()):
-        other = state.slot_owner.get(neighbor)
-        other_type = state.aircraft[other]['type'] if other is not None else None
-        if not state.wing_spread_table.get((ac_type, other_type), False):
-            return False
-    return True
+    allowed = RULES.wing_allowed_types(neighbor_types(state, slot))
+    return ac_type in allowed
 
 
 # ---------------------------------------------------------------------------
@@ -282,24 +298,76 @@ def fuel_port_for_slot(state, task, spec):
     return tuple(candidates)
 
 
+def p_catapult_clear(state, catapult_id):
+    """干涉位置被占用时发车位不可用。规则来自 rules/catapult.json。"""
+    for slot in RULES.catapult_interference(catapult_id):
+        if state.slot_owner.get(slot) is not None:
+            return False
+    return True
+
+
+def p_landing_area_clear(state, area_id):
+    """干涉位置被占用时回收区不可用。规则来自 rules/landing_area.json。"""
+    for slot in RULES.landing_interference(area_id):
+        if state.slot_owner.get(slot) is not None:
+            return False
+    return True
+
+
+def p_transfer_slot_ok(state, slot, ac):
+    """转场位筛选：型号适配 + 干涉位置未被占用。规则来自 rules/transfer_slot.json。"""
+    if not RULES.transfer_compatible(slot, state.aircraft[ac]['type']):
+        return False
+    for other in RULES.transfer_interference(slot):
+        if state.slot_owner.get(other) is not None:
+            return False
+    return True
+
+
+def _catapult_use_index(state, catapult_id):
+    """该发车位已被使用的次数，用于取偏好序列中的位置。"""
+    return int(getattr(state, 'catapult_use_count', {}).get(catapult_id, 0))
+
+
 def free_catapult(state, task, spec):
+    """发车位候选：先按规则做初步筛选，再按偏好顺序和时间排序。
+
+    筛选顺序：
+    1. 干涉位置被占用的直接排除；
+    2. 偏好序列给出的首选位排到最前；
+    3. 其余按最早可用时间、再按 id 排序。
+    """
     st = task.get('StartTime')
-    return tuple(sorted(
-        state.catapult_ids,
-        key=lambda cid: resource_rank(
-            state, state.position_resources[cid], st, float('inf')
-        ),
-    ))
+    usable = [
+        cid for cid in state.catapult_ids
+        if p_catapult_clear(state, cid)
+    ]
+    if not usable:
+        return ()
+
+    preferred = set()
+    for cid in usable:
+        target = RULES.catapult_preference(cid, _catapult_use_index(state, cid))
+        if target is not None:
+            preferred.add(target)
+
+    def key(cid):
+        rank = resource_rank(state, state.position_resources[cid], st, float('inf'))
+        return (0 if cid in preferred else 1, rank)
+
+    return tuple(sorted(usable, key=key))
 
 
 def free_landing_area(state, task, spec):
     st = task.get('StartTime')
-    return tuple(sorted(
-        state.landing_area_ids,
-        key=lambda area: resource_rank(
-            state, state.position_resources[area], st, float('inf')
-        ),
+    usable = [
+        area for area in state.landing_area_ids
+        if p_landing_area_clear(state, area)
+    ]
+    usable.sort(key=lambda area: resource_rank(
+        state, state.position_resources[area], st, float('inf')
     ))
+    return tuple(usable)
 
 
 # ---------------------------------------------------------------------------
@@ -735,7 +803,10 @@ def Land(state, ac, area, st=None, et=None, resource=None):
     area_res = state.position_resources.get(area)
     if area_res is None:
         return False, [], 0
-    duration = 60
+    # 干涉判断与占用时长来自 rules/landing_area.json
+    if not p_landing_area_clear(state, area):
+        return False, [], 0
+    duration = RULES.landing_duration(area)
     start = earliest_resource_start(state, area_res, st, duration=float("inf"))
     if start is None:
         return False, [], 0
@@ -827,8 +898,19 @@ def Takeoff(state, ac, st=None, et=None, resource=None):
     start = get_earliest_can_start_time(state.stn, st)
     if start == float('inf'):
         return False, [], 0
+
+    # 冷却与间隔：规则来自 rules/catapult.json
+    cooldown = RULES.catapult_cooldown(catapult)
+    separation = RULES.catapult_separation(catapult)
+    hold = duration + max(cooldown, 0)
+    if hold < duration + max(separation, 0):
+        hold = duration + max(separation, 0)
+
     end = start + duration
-    res.update_timeline(end, float('inf'), -1)
+    # 冷却期内占用发车位自身，其他发车位也通过 separation 共享这段不可用时间
+    res.update_timeline(end, start + hold, 1)
+    res.update_timeline(start + hold, float('inf'), -1)
+
     state.slot_owner[catapult] = None
     state.aircraft[ac]['pos'] = 'AIR'
     state.aircraft[ac]['fueled'] = False
@@ -836,6 +918,13 @@ def Takeoff(state, ac, st=None, et=None, resource=None):
     state.aircraft[ac]['ins_aligned'] = False
     state.aircraft[ac]['powered'] = False
     state.aircraft[ac]['charge_pile'] = None
+
+    counts = getattr(state, 'catapult_use_count', None)
+    if counts is None:
+        counts = {}
+        state.catapult_use_count = counts
+    counts[catapult] = int(counts.get(catapult, 0)) + 1
+
     return state, pin_start_end(st, et, start, duration), duration
 
 
@@ -848,20 +937,21 @@ def p_aircraft_inbound(state, ac):
 
 
 def p_slot_entry_ok(state, slot):
-    deps = state.slot_entry_deps.get(slot, ())
+    """进依赖：前置工位必须已被占用。规则来自 rules/slot_dependencies.json。"""
+    deps = RULES.entry_deps(slot)
     return all(state.slot_owner.get(dep) is not None for dep in deps)
 
 
 def p_slot_exit_ok(state, slot):
-    deps = state.slot_exit_deps.get(slot, ())
+    """出依赖：前置工位必须全部空闲。规则来自 rules/slot_dependencies.json。"""
+    deps = RULES.exit_deps(slot)
     return all(state.slot_owner.get(dep) is None for dep in deps)
 
 
 def p_slot_mutex_ok(state, slot):
-    for left, right in state.slot_mutex_pairs:
-        if slot == left and state.slot_owner.get(right) is not None:
-            return False
-        if slot == right and state.slot_owner.get(left) is not None:
+    """区域互斥：互斥工位任一被占用，本工位即不可用。"""
+    for partner in RULES.mutex_partners(slot):
+        if state.slot_owner.get(partner) is not None:
             return False
     return True
 
@@ -886,11 +976,31 @@ def p_slot_layout_ok(state, slot):
 
 
 def temp_slot_inner_first(state, task, spec):
+    """中转位候选：按规则初筛后，优先深度大的（内侧）。
+
+    筛掉的候选：
+    - 进依赖不满足（前置工位还没被占用）
+    - 出依赖不满足（前置工位还被占着）
+    - 区域互斥冲突
+    - 不兼任中转位
+    """
     candidates = [
         slot for slot in active_temp_slots(state)
         if p_slot_layout_ok(state, slot)
     ]
     candidates.sort(key=lambda slot: p_slot_depth(state, slot), reverse=True)
+    return tuple(candidates)
+
+
+def transfer_slot_for_unit(state, task, spec):
+    """转场位候选：按型号适配与干涉规则初筛。"""
+    ac = spec['args']['aircraft']
+    st = task.get('StartTime')
+    ids = getattr(state, 'transfer_slot_ids', ())
+    candidates = [s for s in ids if p_transfer_slot_ok(state, s, ac)]
+    candidates.sort(key=lambda s: resource_rank(
+        state, state.position_resources[s], st, float('inf')
+    ))
     return tuple(candidates)
 
 
@@ -1280,6 +1390,7 @@ TIR_Pyhop.declare_instantiation_rules(
     free_catapult=free_catapult,
     free_landing_area=free_landing_area,
     temp_slot_inner_first=temp_slot_inner_first,
+    transfer_slot_for_unit=transfer_slot_for_unit,
     free_elevator=free_elevator,
     outermost_aircraft=outermost_aircraft,
     target_slot=target_slot,

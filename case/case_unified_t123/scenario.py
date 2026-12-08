@@ -12,8 +12,8 @@
 * 牵引设备两池、缓冲库 20
 * 起飞准备区的 T1/T2/T3 三个机位按要求**不配置**
 
-规则（例如展开作业的邻位依赖）本轮不落地，只预留 WING_SPREAD_TABLE 等表，
-待规则补充后再启用。
+资源规则不写在本文件：进/出依赖、区域互斥、展翼判定、发车位与回收区规则
+统一放在 rules/*.json，由 resource_rules.py 加载，domain 直接查询。
 """
 
 from process_module.resource_process import ResourceModel, ResourceType
@@ -271,6 +271,8 @@ CHARGE_PILE_SPECS = {
 ELEVATOR_IDS = ('ELEV_1', 'ELEV_2')
 CATAPULT_IDS = ('C1', 'C2', 'C3')
 LANDING_AREA_IDS = ('LAND_1',)
+# 转场位：适配类型与干涉位置见 rules/transfer_slot.json
+TRANSFER_SLOT_IDS = ('H1', 'H2', 'H3', 'H4', 'H5')
 
 # 牵引设备与缓冲库
 TUG_TYPES = {
@@ -281,37 +283,19 @@ HANGAR_CAPACITY = 20
 
 
 # ---------------------------------------------------------------------------
-# 相邻关系（双向）
+# 规则：统一由 rules/*.json 管理，这里不再重复定义
 # ---------------------------------------------------------------------------
-
-SLOT_NEIGHBORS = {
-    'P1-1': ('P1-2',),
-    'P1-2': ('P1-1', 'P1-3'),
-    'P1-3': ('P1-2', 'P1-4'),
-    'P1-4': ('P1-3',),
-    'P2-1': ('P2-2',),
-    'P2-2': ('P2-1', 'P2-3'),
-    'P2-3': ('P2-2',),
-    'P3-1': ('P3-2',),
-    'P3-2': ('P3-1', 'P3-3'),
-    'P3-3': ('P3-2',),
-}
-
-
-# ---------------------------------------------------------------------------
-# 规则预留：本轮不启用，等规则文档补充后再填
-# ---------------------------------------------------------------------------
-
-# 展开作业的邻位依赖：(本机型号, 邻位机型) -> 是否可展开
-# None 表示邻位为空。当前为既有设定，规则补充后按实际调整。
-WING_SPREAD_TABLE = {
-    ('A', None): True,
-    ('B', None): True,
-    ('A', 'A'): False,
-    ('A', 'B'): False,
-    ('B', 'A'): False,
-    ('B', 'B'): False,
-}
+# 相邻关系、进/出依赖、区域互斥、展翼判定表、发车位与回收区规则，
+# 全部在 rules/ 目录下按类别分文件配置，由 resource_rules.py 加载。
+# 改规则只需改 JSON，domain 会在下次加载时生效。
+#
+# 文件清单：
+#   rules/slot_dependencies.json  工位进出依赖、离开顺序组、区域互斥、展翼邻接
+#   rules/catapult.json           发车位干涉位置、冷却、间隔、偏好顺序
+#   rules/transfer_slot.json      转场位适配类型与干涉位置
+#   rules/landing_area.json       回收区使用间隔与干涉位置
+#   rules/wing_spread.json        原地展翼判定表
+#   rules/service_resource.json   充电额度共享、升降通道转运
 
 
 # ---------------------------------------------------------------------------
@@ -342,36 +326,6 @@ INITIAL_POSITIONS = {
         'A03': 'P1-4', 'A04': 'P1-8',
     },
 }
-
-# 中转位的出位依赖：同一区域按序排列，内侧先出，外侧依赖内侧腾空
-# 中转位的出位依赖：外侧依赖内侧腾空，方向单一，不能双向。
-# 双向会形成互等死锁（P1-1 等 P1-2 空、P1-2 等 P1-1 空）。
-TEMP_SLOT_EXIT_DEPS = {
-    'P1-1': (),
-    'P1-2': ('P1-1',),
-    'P1-3': ('P1-2',),
-    'P1-4': ('P1-3',),
-    'P1-5': (),
-    'P1-6': ('P1-5',),
-    'P1-7': ('P1-6',),
-    'P1-8': ('P1-7',),
-    'P1-9': ('P1-8',),
-    'P1-10': ('P1-9',),
-    'P1-11': ('P1-10',),
-    'P1-12': ('P1-11',),
-    'P2-1': (),
-    'P2-2': ('P2-1',),
-    'P2-3': ('P2-2',),
-    'P3-1': (),
-    'P3-2': ('P3-1',),
-    'P3-3': ('P3-2',),
-}
-
-# 工位进出依赖与互斥，暂空
-SLOT_ENTRY_DEPS = {}
-SLOT_EXIT_DEPS = {}
-SLOT_MUTEX_PAIRS = ()
-
 
 def _slot_attributes(slot_id, spec):
     """补齐工位的通用属性。"""
@@ -421,6 +375,11 @@ def build_state(task_type='T3'):
         res.attributes = {'role': 'catapult', 'one_stop': False}
         positions.append(res)
 
+    for transfer_id in TRANSFER_SLOT_IDS:
+        res = _reusable(transfer_id, '转场位', 1)
+        res.attributes = {'role': 'transfer', 'one_stop': False}
+        positions.append(res)
+
     # 能源接口 A：每口容量 1
     fuel_ports = []
     for port_id, attrs in FUEL_PORT_SPECS.items():
@@ -458,7 +417,7 @@ def build_state(task_type='T3'):
     }
     state.position_resources = {
         r.resource_id: r for r in state.Resource_List
-        if r.resource_kind in ('工位', '机位', '升降梯', '回收区', '发车位')
+        if r.resource_kind in ('工位', '机位', '升降梯', '回收区', '发车位', '转场位')
     }
     state.charge_pile_resources = {r.resource_id: r for r in charge_piles}
     state.fuel_port_resources = {r.resource_id: r for r in fuel_ports}
@@ -481,16 +440,14 @@ def build_state(task_type='T3'):
     state.elevator_ids = tuple(ELEVATOR_IDS)
     state.catapult_ids = tuple(CATAPULT_IDS)
     state.landing_area_ids = tuple(LANDING_AREA_IDS)
-    state.slot_neighbors = dict(SLOT_NEIGHBORS)
-    state.wing_spread_table = dict(WING_SPREAD_TABLE)
+    # 转场位（按规则参与候选）；升降梯、回收区、发车位也属于位置资源
+    state.transfer_slot_ids = tuple(TRANSFER_SLOT_IDS)
+    # 发车位使用计数，供规则里的偏好序列取位
+    state.catapult_use_count = {}
 
     state.takeoff_slot_sequence = list(TAKEOFF_SLOT_SEQUENCE)
     state.takeoff_slot_type = {}
     state.takeoff_order = dict(TAKEOFF_ORDER)
-    state.temp_slot_exit_deps = dict(TEMP_SLOT_EXIT_DEPS)
-    state.slot_entry_deps = dict(SLOT_ENTRY_DEPS)
-    state.slot_exit_deps = dict(SLOT_EXIT_DEPS)
-    state.slot_mutex_pairs = tuple(SLOT_MUTEX_PAIRS)
 
     initial_positions = INITIAL_POSITIONS[task_type]
     state.aircraft = {}
