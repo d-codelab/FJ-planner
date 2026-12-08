@@ -16,6 +16,7 @@ sys.path.insert(0, case_dir)
 
 import domain
 import scenario
+import state_input
 import task_input
 import htn_planner.TIR_Pyhop as TIR_Pyhop
 import htn_planner.plan_utils as utils
@@ -24,7 +25,7 @@ from process_module.temporal_process import TemporalConstraint
 
 # ====== 在这里选择任务 ======
 # 可选：'T1' / 'T2' / 'T3'
-TASK_TYPE = 'T3'
+TASK_TYPE = 'T1'
 
 
 def build_root(task_type, state):
@@ -38,20 +39,9 @@ def build_root(task_type, state):
         }
 
     if task_type == 'T2':
-        sequence = task_input.T2_TAKEOFF_ORDER
-        state.sorties = {
-            'S%02d' % (i + 1): {'aircraft': None}
-            for i in range(len(sequence))
-        }
-        # 机位本身只有起飞顺序；具体型号由飞行计划的起飞顺序决定
-        state.takeoff_slot_type = {}
-        for slot in state.takeoff_slot_sequence:
-            order = state.takeoff_order[slot]
-            if order <= len(sequence):
-                state.takeoff_slot_type[slot] = sequence[order - 1]
         return {
             'TaskName': 'TakeoffPreparation',
-            'Parameters': [sequence],
+            'Parameters': [task_input.T2_TAKEOFF_ORDER],
             'StartTime': 'T_st',
             'EndTime': 'T_et',
             'ResourceDemand': {},
@@ -71,13 +61,8 @@ def main():
     if task_type not in ('T1', 'T2', 'T3'):
         raise SystemExit('TASK_TYPE must be T1/T2/T3')
 
-    state = scenario.build_state(task_type)
-
-    if task_type == 'T1':
-        for wave in task_input.T1_WAVES:
-            for item in wave['aircraft']:
-                state.aircraft[item['id']]['inbound'] = item['inbound']
-                state.aircraft[item['id']]['landing_time'] = item['landing_time']
+    state = scenario.build_state()
+    state_input.apply_task_state(state, task_type, task_input)
 
     root = build_root(task_type, state)
     constraints = [

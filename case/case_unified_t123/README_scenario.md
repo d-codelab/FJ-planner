@@ -19,8 +19,11 @@
 T2 的目标位**不在场景里写死型号**。场景只给：
 
 ```python
-TAKEOFF_SLOT_SEQUENCE = ('T01', 'T02')
-TAKEOFF_ORDER = {'T01': 1, 'T02': 2}
+TAKEOFF_SLOT_SEQUENCE = ('T01', 'T02', 'T03', 'T04', 'T05', 'T06')
+TAKEOFF_ORDER = {
+    'T01': 1, 'T02': 2, 'T03': 3,
+    'T04': 4, 'T05': 5, 'T06': 6,
+}
 ```
 
 `pfile.py` 根据任务输入：
@@ -33,16 +36,16 @@ T2_TAKEOFF_ORDER = ['B', 'B']
 
 ```python
 state.takeoff_slot_type = {
-    'T01': 'B',
-    'T02': 'B',
+    'T01': 'B', 'T02': 'B', 'T03': 'B',
+    'T04': 'B', 'T05': 'A', 'T06': 'A',
 }
 ```
 
-如果输入改成 `['A', 'B']`，映射自动变成 `T01 -> A, T02 -> B`。
+输入是 `['B','B','B','B','A','A']`，映射自动变成 `T01..T04 -> B, T05..T06 -> A`。
 
 ## 2. state.aircraft
 
-`scenario.build_state(task_type)` 会构造：
+`scenario.build_state()` 会构造固定场景部分：
 
 ```python
 state.aircraft = {
@@ -111,7 +114,7 @@ SUPPORT_SLOT_SPECS = {
 ### 3.2 临时位 temp
 
 ```python
-P1-1..P1-6: {'role': 'temp', 'depth': ...}
+P1-1..P1-8: {'role': 'temp', 'depth': ...}
 ```
 
 | 字段 | 含义 |
@@ -126,8 +129,11 @@ T1/T3 的 `SelfTransfer` 目标、T2 初始停放位置都用临时位。
 场景只定义：
 
 ```python
-TAKEOFF_SLOT_SEQUENCE = ('T01', 'T02')
-TAKEOFF_ORDER = {'T01': 1, 'T02': 2}
+TAKEOFF_SLOT_SEQUENCE = ('T01', 'T02', 'T03', 'T04', 'T05', 'T06')
+TAKEOFF_ORDER = {
+    'T01': 1, 'T02': 2, 'T03': 3,
+    'T04': 4, 'T05': 5, 'T06': 6,
+}
 ```
 
 资源属性只有：
@@ -228,11 +234,15 @@ HANGAR: 容量 20
 | `state.slot_mutex_pairs` | T1 互斥机位对（当前为空） |
 | `state.slot_neighbors` | T3 展翼邻位关系 |
 | `state.wing_spread_table` | T3 展翼约束表 |
-| `state.sorties` | T2 架次表，pfile 根据起飞顺序初始化 |
 
 ## 7. 初始占用
 
-`build_state` 最后会根据 `INITIAL_POSITIONS[task_type]`：
+任务相关的初始位置不在这里设置，而由 `state_input.apply_task_state(...)` 写入。`state_input.py` 的 `TASK_STATE_INPUT` 定义每个任务的：
+
+- `initial_positions`：飞机初始位置；
+- `aircraft_flags`：T2 初始 `fueled/armed/ins_aligned` 等。
+
+应用时会：
 
 - 设置每架飞机的 `pos`；
 - 设置 `slot_owner`；
@@ -244,11 +254,14 @@ HANGAR: 容量 20
 A01 -> S1
 B01 -> S2
 A02 -> S3
-A03 -> P1-4
-A04 -> P1-6
+B02 -> P1-1
+B03 -> P1-2
+B04 -> P1-3
+B05 -> P1-4
+B06 -> P1-5
 ```
 
-T1 所有飞机初始在 `AIR`；T2 在临时位。
+T1 所有飞机初始在 `AIR`；T2 的 8 架飞机按 `B01..B06 -> P1-1..P1-6, A01/A02 -> P1-7/P1-8` 停放。
 
 ## 8. 资源选择与时间安排
 

@@ -43,10 +43,11 @@ SUPPORT_SLOT_SPECS = {
     },
 }
 
-TEMP_SLOT_IDS = ('P1-1', 'P1-2', 'P1-3', 'P1-4', 'P1-5', 'P1-6')
+TEMP_SLOT_IDS = ('P1-1', 'P1-2', 'P1-3', 'P1-4', 'P1-5', 'P1-6', 'P1-7', 'P1-8')
 
-TAKEOFF_SLOT_SEQUENCE = ('T01', 'T02')
-TAKEOFF_ORDER = {'T01': 1, 'T02': 2}
+TAKEOFF_SLOT_SEQUENCE = ('T01', 'T02', 'T03', 'T04', 'T05', 'T06')
+TAKEOFF_ORDER = {'T01': 1, 'T02': 2, 'T03': 3, 'T04': 4, 'T05': 5, 'T06': 6}
+SIDELINE_SLOT_IDS = ('P2-1', 'P2-2')
 
 CHARGE_PILE_SPECS = {
     'CHG_1': {
@@ -77,7 +78,9 @@ SLOT_NEIGHBORS = {
     'P1-3': ('P1-2', 'P1-4'),
     'P1-4': ('P1-3', 'P1-5'),
     'P1-5': ('P1-4', 'P1-6'),
-    'P1-6': ('P1-5',),
+    'P1-6': ('P1-5', 'P1-7'),
+    'P1-7': ('P1-6', 'P1-8'),
+    'P1-8': ('P1-7',),
 }
 
 WING_SPREAD_TABLE = {
@@ -92,25 +95,12 @@ WING_SPREAD_TABLE = {
 AIRCRAFT_SPECS = {
     'A01': {'type': 'A', 'power': '270V'},
     'A02': {'type': 'A', 'power': '270V'},
-    'A03': {'type': 'B', 'power': '115V'},
-    'A04': {'type': 'A', 'power': '270V'},
     'B01': {'type': 'B', 'power': '115V'},
-}
-
-# 场景固定，但不同任务从不同初始位置开始
-INITIAL_POSITIONS = {
-    'T1': {
-        'A01': 'AIR', 'A02': 'AIR', 'A03': 'AIR',
-        'A04': 'AIR', 'B01': 'AIR',
-    },
-    'T2': {
-        'A01': 'P1-1', 'A02': 'P1-2', 'A03': 'P1-3',
-        'A04': 'P1-4', 'B01': 'P1-5',
-    },
-    'T3': {
-        'A01': 'S1', 'B01': 'S2', 'A02': 'S3',
-        'A03': 'P1-4', 'A04': 'P1-6',
-    },
+    'B02': {'type': 'B', 'power': '115V'},
+    'B03': {'type': 'B', 'power': '115V'},
+    'B04': {'type': 'B', 'power': '115V'},
+    'B05': {'type': 'B', 'power': '115V'},
+    'B06': {'type': 'B', 'power': '115V'},
 }
 
 # T2 临时位出位依赖
@@ -121,6 +111,8 @@ TEMP_SLOT_EXIT_DEPS = {
     'P1-4': ('P1-3',),
     'P1-5': ('P1-4',),
     'P1-6': ('P1-5',),
+    'P1-7': ('P1-6',),
+    'P1-8': ('P1-7',),
 }
 
 # T1 机位依赖
@@ -129,9 +121,8 @@ SLOT_EXIT_DEPS = {}
 SLOT_MUTEX_PAIRS = ()
 
 
-def build_state(task_type='T3'):
+def build_state():
     state = TIR_Pyhop.State('case_unified_t123')
-    state.task_type = task_type
 
     positions = []
 
@@ -167,6 +158,11 @@ def build_state(task_type='T3'):
     for catapult_id in CATAPULT_IDS:
         res = _reusable(catapult_id, '弹射器', 1)
         res.attributes = {'role': 'catapult'}
+        positions.append(res)
+
+    for index, slot_id in enumerate(SIDELINE_SLOT_IDS, 1):
+        res = _reusable(slot_id, '机位', 1)
+        res.attributes = {'role': 'sideline', 'depth': 20 + index}
         positions.append(res)
 
     charge_piles = []
@@ -206,6 +202,7 @@ def build_state(task_type='T3'):
     state.elevator_ids = tuple(ELEVATOR_IDS)
     state.catapult_ids = tuple(CATAPULT_IDS)
     state.landing_area_ids = tuple(LANDING_AREA_IDS)
+    state.sideline_slot_ids = tuple(SIDELINE_SLOT_IDS)
     state.slot_neighbors = dict(SLOT_NEIGHBORS)
     state.wing_spread_table = dict(WING_SPREAD_TABLE)
 
@@ -217,30 +214,23 @@ def build_state(task_type='T3'):
     state.slot_exit_deps = dict(SLOT_EXIT_DEPS)
     state.slot_mutex_pairs = tuple(SLOT_MUTEX_PAIRS)
 
-    initial_positions = INITIAL_POSITIONS[task_type]
     state.aircraft = {}
     for ac, spec in AIRCRAFT_SPECS.items():
         state.aircraft[ac] = {
             'type': spec['type'],
             'power': spec['power'],
-            'pos': initial_positions[ac],
+            'pos': 'AIR',
             'inbound': False,
             'landing_time': None,
             'takeoff_time': None,
             'target_slot': None,
             'assigned': False,
             'powered': False,
-            'fueled': task_type == 'T2',
-            'armed': task_type == 'T2',
-            'ins_aligned': task_type == 'T2',
+            'fueled': False,
+            'armed': False,
+            'ins_aligned': False,
             'charge_pile': None,
         }
 
     state.slot_owner = {pid: None for pid in state.position_resources}
-    for ac, info in state.aircraft.items():
-        if info['pos'] in state.slot_owner:
-            state.slot_owner[info['pos']] = ac
-            state.position_resources[info['pos']].update_timeline(0, INF, 1)
-
-    state.sorties = {}
     return state

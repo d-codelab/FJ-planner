@@ -598,7 +598,7 @@ def M_TransferAfterLanding(state, ac, st=None, et=None, count=0, res=None):
         },
         {
             'TaskName': 'TowTransfer',
-            'Parameters': [ac, support_var, None],
+            'Parameters': [ac, support_var],
             'StartTime': tow_st,
             'EndTime': et,
             'ResourceDemand': {'牵引车': 1},
@@ -751,14 +751,17 @@ def SelfTransfer(state, ac, to, st=None, et=None, resource=None):
     return state, pin_start_end(st, et, start, duration), duration
 
 
-def TowTransfer(state, ac, to, sortie_id=None, st=None, et=None, resource=None):
+def TowTransfer(state, ac, to, st=None, et=None, resource=None):
     if to is None:
         return False, [], 0
     if state.aircraft[ac]['charge_pile'] is not None:
         return False, [], 0
 
-    # T2 调运：额外检查飞机是否可出、型号是否匹配、是否已保障
-    if sortie_id is not None:
+    # 目标位是不是起飞准备位决定这次转移是否占用架次
+    is_takeoff = p_takeoff_slot(state, to)
+
+    if is_takeoff:
+        # T2 起飞调运：检查飞机可出、型号匹配、已保障
         if p_assigned(state, ac):
             return False, [], 0
         if not p_can_exit(state, ac):
@@ -784,10 +787,8 @@ def TowTransfer(state, ac, to, sortie_id=None, st=None, et=None, resource=None):
     state.slot_owner[frm] = None
     state.slot_owner[to] = ac
     state.aircraft[ac]['pos'] = to
-    if sortie_id is not None:
+    if is_takeoff:
         state.aircraft[ac]['assigned'] = True
-        if sortie_id in state.sorties:
-            state.sorties[sortie_id]['aircraft'] = ac
     return state, pin_start_end(st, et, start, duration), duration
 
 
@@ -1040,7 +1041,7 @@ def M_InboundColumn(state, wave, st=None, et=None, count=0, res=None):
 
         subtasks.append({
             'TaskName': 'TowTransfer',
-            'Parameters': [ac, to_var, None],
+            'Parameters': [ac, to_var],
             'StartTime': tow_st,
             'EndTime': tow_et,
             'ResourceDemand': {'牵引车': 1},
@@ -1105,12 +1106,21 @@ def p_not_assigned(state, ac):
 
 def p_can_exit(state, ac):
     slot = state.aircraft[ac]['pos']
-    deps = state.temp_slot_exit_deps.get(slot, ())
+    deps = state.slot_exit_deps.get(slot, ())
     return all(state.slot_owner.get(dep) is None for dep in deps)
 
 
 def p_outermost(state, ac):
     return p_can_exit(state, ac)
+
+
+def p_takeoff_slot(state, slot):
+    # 含义：目标位置是起飞准备位（role == 'target'）
+    resource = state.slot_resources.get(slot)
+    return (
+        resource is not None
+        and resource.attributes.get('role') == 'target'
+    )
 
 
 def p_target_slot_type(state, slot, aircraft_type):
@@ -1184,7 +1194,6 @@ def M_TakeoffPreparation(state, takeoff_type_sequence,
     constraints = []
 
     for i, aircraft_type in enumerate(takeoff_type_sequence):
-        sortie_id = 'S%02d' % (i + 1)
         ac_var = Var('ac_%d' % i, (), 'aircraft')
         to_var = Var('to_%d' % i, (), 'slot')
         tow_st = 'tow_st_%d_%d' % (i, count)
@@ -1192,7 +1201,7 @@ def M_TakeoffPreparation(state, takeoff_type_sequence,
 
         subtasks.append({
             'TaskName': 'TowTransfer',
-            'Parameters': [ac_var, to_var, sortie_id],
+            'Parameters': [ac_var, to_var],
             'StartTime': tow_st,
             'EndTime': tow_et,
             'ResourceDemand': {'Tug': 1},
@@ -1220,6 +1229,159 @@ def M_TakeoffPreparation(state, takeoff_type_sequence,
 
 
 # ---------------------------------------------------------------------------
+# T2 递归机位扫描
+# ---------------------------------------------------------------------------
+
+def p_aircraft_needed(state, ac, type_sequence, index):
+    # 含义：这架飞机的型号还在剩余序列里
+    return state.aircraft[ac]['type'] in type_sequence[index:]
+
+
+def p_aircraft_spare(state, ac, type_sequence, index):
+    # 含义：这架飞机的型号已经不需要
+    return not p_aircraft_needed(state, ac, type_sequence, index)
+
+
+def p_sideline_slot(state, slot):
+    # 含义：目标位置是清障侧位
+    return slot in state.sideline_slot_ids
+
+
+def p_sideline_free(state, slot):
+    # 含义：侧位存在且当前空闲
+    return p_sideline_slot(state, slot) and p_slot_free(state, slot)
+
+
+def available_aircraft(state):
+    # 含义：还在临时位、未分配、且当前可出位的飞机
+    return [
+        ac for ac in state.aircraft
+        if p_can_exit(state, ac)
+        and not p_assigned(state, ac)
+        and state.aircraft[ac]['pos'] in state.temp_slot_ids
+    ]
+
+
+def takeoff_slot_for_type(state, task, spec):
+    # 含义：型号匹配的起飞目标位候选
+    aircraft_type = spec['args']['type']
+    slots = [
+        slot for slot in state.takeoff_slot_sequence
+        if p_target_slot_type(state, slot, aircraft_type)
+    ]
+    return tuple(sorted(slots, key=lambda slot: p_takeoff_order(state, slot)))
+
+
+def sideline_slot(state, task, spec):
+    # 含义：当前可用的清障侧位候选
+    return tuple(
+        slot for slot in state.sideline_slot_ids
+        if p_sideline_free(state, slot)
+    )
+
+
+def M_TakeoffPreparationRecursive(state, type_sequence,
+                                   st=None, et=None, count=0, res=None):
+    if len(state.takeoff_slot_sequence) < len(type_sequence):
+        return False, []
+    if not p_demand_feasible(state, type_sequence):
+        return False, []
+    if not p_slots_feasible(state, type_sequence):
+        return False, []
+
+    for i, aircraft_type in enumerate(type_sequence):
+        slot = state.takeoff_slot_sequence[i]
+        if not p_target_slot_type(state, slot, aircraft_type):
+            return False, []
+
+    return [{
+        'TaskName': 'ProcessAvailable',
+        'Parameters': [type_sequence, 0],
+        'StartTime': st,
+        'EndTime': et,
+        'ResourceDemand': {},
+    }], []
+
+
+def M_ProcessAvailable(state, type_sequence, index,
+                       st=None, et=None, count=0, res=None):
+    if index >= len(type_sequence):
+        return [], [
+            TemporalConstraint(st, et, 0),
+            TemporalConstraint(et, st, 0),
+        ]
+
+    available = available_aircraft(state)
+    if not available:
+        return False, []
+
+    next_type = type_sequence[index]
+    needed = [
+        ac for ac in available
+        if p_aircraft_type(state, ac, next_type)
+    ]
+
+    if needed:
+        ac = needed[0]
+        next_index = index + 1
+        move_st = 'takeoff_st_%s_%d' % (ac, count)
+        move_et = 'takeoff_et_%s_%d' % (ac, count)
+        to_var = Var('to_%s_%d' % (ac, count), (), 'slot')
+        move_rule = 'takeoff_slot_for_type'
+        move_args = {'type': next_type}
+    else:
+        spare = [
+            ac for ac in available
+            if p_aircraft_spare(state, ac, type_sequence, index)
+        ]
+        if not spare:
+            return False, []
+
+        ac = spare[0]
+        next_index = index
+        move_st = 'clear_st_%s_%d' % (ac, count)
+        move_et = 'clear_et_%s_%d' % (ac, count)
+        to_var = Var('sideline_%s_%d' % (ac, count), (), 'slot')
+        move_rule = 'sideline_slot'
+        move_args = {}
+
+    next_st = 'process_st_%s_%d' % (ac, count)
+
+    subtasks = [
+        {
+            'TaskName': 'TowTransfer',
+            'Parameters': [ac, to_var],
+            'StartTime': move_st,
+            'EndTime': move_et,
+            'ResourceDemand': {'牵引车': 1},
+            'Instantiation': (
+                {
+                    'param_index': 1,
+                    'variable': to_var,
+                    'kind': 'slot',
+                    'rule': move_rule,
+                    'args': move_args,
+                },
+            ),
+        },
+        {
+            'TaskName': 'ProcessAvailable',
+            'Parameters': [type_sequence, next_index],
+            'StartTime': next_st,
+            'EndTime': et,
+            'ResourceDemand': {},
+        },
+    ]
+
+    constraints = [
+        TemporalConstraint(next_st, move_et, 0),
+        TemporalConstraint(move_st, st, 0),
+        TemporalConstraint(st, move_st, 0),
+    ]
+    return subtasks, constraints
+
+
+# ---------------------------------------------------------------------------
 # 声明
 # ---------------------------------------------------------------------------
 
@@ -1229,7 +1391,8 @@ TIR_Pyhop.declare_methods('LandingColumn', M_LandingColumn)
 TIR_Pyhop.declare_methods('AircraftRecovery', M_AircraftRecovery)
 TIR_Pyhop.declare_methods('InboundColumn', M_InboundColumn)
 
-TIR_Pyhop.declare_methods('TakeoffPreparation', M_TakeoffPreparation)
+TIR_Pyhop.declare_methods('TakeoffPreparation', M_TakeoffPreparationRecursive)
+TIR_Pyhop.declare_methods('ProcessAvailable', M_ProcessAvailable)
 
 TIR_Pyhop.declare_methods('WaveRotation', M_WaveRotation)
 TIR_Pyhop.declare_methods('Wave', M_Wave)
@@ -1254,4 +1417,6 @@ TIR_Pyhop.declare_instantiation_rules(
     free_elevator=free_elevator,
     outermost_aircraft=outermost_aircraft,
     target_slot=target_slot,
+    takeoff_slot_for_type=takeoff_slot_for_type,
+    sideline_slot=sideline_slot,
 )
