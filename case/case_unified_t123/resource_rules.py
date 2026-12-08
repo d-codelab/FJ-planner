@@ -258,6 +258,19 @@ class ResourceRules:
         quota = self._service.get('charge_quota') or {}
         return float((quota.get('cost_per_cable') or {}).get(voltage, 1))
 
+    def charge_quota_ports(self):
+        """物理充电口 -> 该口下的各电压实例 ID 元组。"""
+        quota = self._service.get('charge_quota') or {}
+        ports = quota.get('physical_ports') or {}
+        return {port: tuple(ids) for port, ids in ports.items()}
+
+    def charge_port_of(self, pile_id):
+        """反查某个实例属于哪个物理充电口；未登记则返回 None。"""
+        for port, ids in self.charge_quota_ports().items():
+            if pile_id in ids:
+                return port
+        return None
+
     def elevator(self):
         return dict(self._service.get('elevator') or {})
 
