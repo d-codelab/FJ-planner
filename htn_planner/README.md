@@ -29,7 +29,6 @@ search_operators
         _apply_candidate(...)            # 每个候选独立 deepcopy 一次
           ├─ _bind_params                # 绑定 param_index -> 值
           ├─ operator / deal_resources
-          ├─ _apply_resource_events
           └─ seek_plan(...)              # 下游失败也返回 False
         └─ 失败且还有下一个候选 -> 换候选；全失败 -> 返回 False 给 seek_plan
 ```
@@ -83,8 +82,8 @@ domain 在子任务里声明哪个参数待实例化：
 
 - `Candidate` 的内部表示是 `{param_index: value}`。
 - 目前**只支持单个 spec**；多个 spec 会抛 `NotImplementedError`。
-- 候选只负责**参数绑定**；`Duration` / `ResourceDemand` / `ResourceEvents`
-  仍沿用任务上的声明，operator 照常执行。
+- 候选只负责**参数绑定**；`Duration` / `ResourceDemand` 仍沿用任务上的声明，
+  operator 照常执行。
 
 ### 2.2 规则 provider
 
@@ -174,10 +173,11 @@ TIR_Pyhop.declare_instantiation_rules(slot_type_match=slot_type_match)
 ### 5.2 依赖其他模块
 
 - [x] **domain 注册 `slot_type_match`**（第 ① 项）：`case_t2_binding` 已注册并可直接运行。
-- [ ] **`ResourceEvents` 下沉为 domain 虚拟算子**（`plan.md` 阶段三）：
-      删除 `_apply_resource_events`，改为 `hold_slot` / `release_slot` 零时长原子任务。
-- [ ] **reserve / occupy / release 语义**（第 ② 项）：当前 `hold` 扣 `[t, ∞)`、
-      `release` 无校验，存在超发风险。
+- [x] **移除 `ResourceEvents`**：planner 的 `_apply_resource_events` / `_resolve_event_id`
+      与 resource 的 `apply_resource_event` 已删除；资源占用/释放直接写在算子里。
+      残留 `ResourceEvents` 声明会抛 `ValueError`。
+- [ ] **reserve / occupy / release 语义**（第 ② 项）：目前算子直接用
+      `update_timeline` 占用/释放，没有有界预留，`release` 也没有校验。
 - [ ] **干涉联动**：占核心机位时同步扣 C1/C2 时间轴；现有 `slot_group_of` 是
       同 kind 关联组，不是跨 kind 干涉。
 - [ ] **资源静态属性**：`ResourceModel` 目前只有数量时间轴，没有 `attributes` 字段，

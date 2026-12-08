@@ -174,6 +174,7 @@ def plan(state, tasks, temporal_constraints,  verbose=1):
     global FINAL_STATE
     FINAL_STATE = None
     reset_backtrack_stats()
+    _reject_resource_events(tasks)
 
     if verbose > 0:
         print('** hop, verbose={}: **\n   state = {}\n   tasks = {}'.format(verbose, state.__name__, tasks))
@@ -219,67 +220,17 @@ def plan(state, tasks, temporal_constraints,  verbose=1):
         return format_result
 
 
-def _resolve_event_id(event, state, selection):
+def _reject_resource_events(tasks):
     """
-    解析 hold/release 的目标资源 ID。
-    优先级：use_selected -> selection[kind][0]；id_from -> 从算子前状态按路径取值；否则 id。
-    TODO: id_from 目前只走 dict/attr 路径，后续可按需扩展成通用 state 查询。
+    ResourceEvents 机制已移除：资源效果必须直接写在算子里。
+    残留的 ResourceEvents 声明会响亮报错，而不是静默产出错误的时间轴。
     """
-    if event.get('use_selected'):
-        ids = (selection or {}).get(event.get('kind')) or []
-        return ids[0] if ids else None
-
-    path = event.get('id_from')
-    if path is None:
-        return event.get('id')
-
-    value = state
-    for key in path:
-        value = value.get(key) if isinstance(value, dict) else getattr(value, key, None)
-        if value is None:
-            return None
-    return value
-
-
-def _apply_resource_events(task,  selection, pre_state, new_state):
-    """
-    把 hold/release 事件写入资源时间轴。
-    事件 ID 在算子执行前解析：use_selected 取本次绑定结果，id_from 从算子前状态取值。
-    事件时刻取当前 STN 的最早解并钉死，保证最终解与时间轴写入一致。
-    """
-    for raw_event in task.get('ResourceEvents', ()):
-        # 复制事件，避免把解析结果写回方法声明的事件字典
-        event = dict(raw_event)
-
-        time_field = event.get('time', 'StartTime')
-        time_var = task.get(time_field)
-        if time_var is None:
-            return False 
-
-        event_time = temporal_process.get_earliest_can_start_time(new_state.stn, time_var)
-        if event_time == float('inf'):
-            return False 
-
-        pin = [TemporalConstraint(time_var, 'RT', -event_time),
-               TemporalConstraint('RT', time_var, event_time)]
-        stn_consistency, new_state.stn = temporal_process.check_consistency(new_state.stn, pin)
-        if not stn_consistency:
-            return False 
-
-        resolved_id = _resolve_event_id(event, pre_state, selection)
-        if resolved_id is None:
-            return False 
-
-        event.pop('use_selected', None)
-        event.pop('id_from', None)
-        event['id'] = resolved_id
-
-        if not resource_process.apply_resource_event(new_state.Resource_List,
-                event, event_time, selection=selection,
-                group_of=getattr(pre_state, 'slot_group_of', None)):
-            return False 
-
-    return True 
+    for task in tasks:
+        if task.get('ResourceEvents'):
+            raise ValueError(
+                'ResourceEvents is no longer supported (task {!r}); '
+                'move the resource effect into the operator.'.format(
+                    task.get('TaskName')))
 
 
 def _build_candidates(state, task):
@@ -490,15 +441,6 @@ def _apply_candidate(state, task, operator, binding, declared_duration,
 
         # planned_task 已由 _bind_params 处理：无候选时为原 task，有候选时是带新参数列表的副本
 
-    # hold / release 事件：在 operator 之后执行，EndTime 已被时长约束固定
-    # 事件 ID 从算子前状态解析（算子收到的是 deepcopy，state 未被修改）
-    events_ok = _apply_resource_events(
-        task, selection, state, new_state)
-    if not events_ok:
-        record_resource_backtrack()
-        if verbose > 2:
-            print('depth {} task {} resource event failed'.format(depth, task['TaskName']))
-        return False 
     # Step4：所有约束均满足，继续规划剩余任务
     solution = seek_plan(
         new_state, remaining_tasks, 
@@ -516,10 +458,12 @@ def search_operators(state, task, remaining_tasks, plan, depth, verbose):
     由上层 seek_plan 偏序回溯、换任务重试。
 
     - 未声明 Instantiation 的任务只有一个空候选，行为与改动前一致。
-    - 候选只负责参数绑定；Duration / ResourceDemand / ResourceEvents 仍读 task 声明。
+    - 候选只负责参数绑定；Duration / ResourceDemand 仍读 task 声明。
     """
     if verbose > 2:
         print('depth {} action {}'.format(depth, task))
+
+    _reject_resource_events([task])
 
     operator = operators[task['TaskName']]
 
@@ -597,6 +541,8 @@ def search_methods(state, task, remaining_tasks, plan, depth, verbose):
 
         if subtasks is False:
             continue
+
+        _reject_resource_events(subtasks)
 
         # 检查方法分解产生的时态约束是否一致，若不一致则发生回溯（任务分解产生的时态约束一定一致，这里是为了维护增量时态网络）
      
