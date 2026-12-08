@@ -1,0 +1,41 @@
+{
+	"folders": [
+		{
+			"name": "★ 求解器 + 新版代码",
+			"path": "."
+		},
+		{
+			"name": "新版 pfile 与 domain",
+			"path": "./case/case_波次轮转"
+		},
+		{
+			"name": "旧版备份 v1",
+			"path": "./case/case_波次轮转/_backup_v1"
+		},
+		{
+			"name": "求助器源码（htn_planner）",
+			"path": "./htn_planner"
+		},
+		{
+			"name": "资源与时态模块（process_module）",
+			"path": "./process_module"
+		},
+		{
+			"name": "对照场景：大规模回收",
+			"path": "./case/case_大规模回收"
+		}
+	],
+	"settings": {
+		"python.defaultInterpreterPath": "python",
+		"python.analysis.extraPaths": [
+			"${workspaceFolder}"
+		],
+		"files.encoding": "utf8",
+		"terminal.integrated.env.windows": {
+			"PYTHONPATH": "${workspaceFolder}"
+		},
+		"search.exclude": {
+			"**/__pycache__": true
+		}
+	}
+}
