@@ -991,16 +991,15 @@ def Takeoff(state, ac, st=None, et=None, resource=None):
         return False, [], 0
 
     # 冷却与间隔：规则来自 rules/catapult.json
-    cooldown = RULES.catapult_cooldown(catapult)
-    separation = RULES.catapult_separation(catapult)
-    hold = duration + max(cooldown, 0)
-    if hold < duration + max(separation, 0):
-        hold = duration + max(separation, 0)
+    # SelfTransfer 已经把发车位占为"飞机停在这里"，这里先归还这一份，
+    # 再单独登记冷却占用，两者不能重叠，否则同一段会被扣两次。
+    cooldown = max(RULES.catapult_cooldown(catapult), 0)
+    separation = max(RULES.catapult_separation(catapult), 0)
+    hold = duration + max(cooldown, separation)
 
     end = start + duration
-    # 冷却期内占用发车位自身，其他发车位也通过 separation 共享这段不可用时间
-    res.update_timeline(end, start + hold, 1)
-    res.update_timeline(start + hold, float('inf'), -1)
+    res.update_timeline(start, float('inf'), -1)     # 归还飞机占位
+    res.update_timeline(start, start + hold, 1)      # 登记冷却占用
 
     state.slot_owner[catapult] = None
     state.aircraft[ac]['pos'] = 'AIR'
