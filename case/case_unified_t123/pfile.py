@@ -25,7 +25,7 @@ from process_module.temporal_process import TemporalConstraint
 
 # ====== 在这里选择任务 ======
 # 可选：'T1' / 'T2' / 'T3'
-TASK_TYPE = 'T1'
+TASK_TYPE = 'T3'
 
 
 def build_root(task_type, state):

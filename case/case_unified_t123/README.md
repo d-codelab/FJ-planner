@@ -6,7 +6,9 @@
 - **T2 起飞准备**：`TakeoffPreparation`
 - **T3 波次轮转**：`WaveRotation`
 
-通过 `TASK_TYPE` 选择本次规划的任务。
+通过 `pfile.py` 顶部的 `TASK_TYPE` 选择本次规划的任务。
+
+---
 
 ## 1. 文件
 
@@ -17,42 +19,246 @@
 | `state_input.py` | 每个任务需要重新配置的 state：初始位置、T1 inbound、T2 保障状态/机型映射等 |
 | `domain.py` | T1/T2/T3 的谓词、provider、方法、操作符 |
 | `pfile.py` | 启动文件：构造 state，选择根任务，调用规划器 |
-| `README.md` | 输入说明、运行方式、限制 |
-| `README_scenario.md` | scenario.py 中 state 和资源字段的详细说明 |
-| `T2_blocker_closure.md` | T2 深位飞机 blocker 闭包/清障分解方案与代码 |
-| `T2_slot_scan_while.md` | T2 机位扫描 while 版分解方案与统一转移操作符 |
-| `T2_slot_scan_recursive.md` | T2 机位扫描递归 HTN 版：ProcessAvailable 递归分解 |
+| `README.md` | 本文件 |
+| `T2_slot_scan_recursive.md` | T2 机位扫描递归 HTN 版设计与代码 |
+| `T2_slot_scan_while.md` | T2 机位扫描 while 早期稿（sortie 已废弃） |
+| `T2_blocker_closure.md` | T2 blocker 闭包早期稿（sortie 已废弃） |
 
-## 2. 场景输入 vs 任务输入
+---
 
-### 2.1 场景输入 `scenario.py`
+## 2. 输入划分
 
-场景相对固定，包括：
+| 内容 | 放在哪里 | 说明 |
+|---|---|---|
+| 飞机型号、供电需求 | `scenario.py` | 场景固定 |
+| 保障位/临时位/目标位/升降梯/弹射器/着陆区 | `scenario.py` | 场景固定 |
+| 充电桩、加油口、覆盖关系 | `scenario.py` | 场景固定 |
+| 牵引车池 | `scenario.py` | 场景固定 |
+| 起飞位顺序 | `scenario.py` | 位置只有顺序，不绑定机型 |
+| 飞机初始位置、T2 初始保障状态 | `state_input.py` | 任务相关 state |
+| T1 波次、降落时间、是否入库 | `task_input.py` | 任务输入 |
+| T2 起飞类型顺序 | `task_input.py` | 任务输入；目标位型号由它决定 |
+| T3 波次、保障开始、起飞/降落时间 | `task_input.py` | 任务输入 |
 
-- 飞机型号、供电需求；
-- 保障位 S1/S2/S3；
-- 临时位 P1-1..P1-8；
-- T2 目标位 T01..T06；场景只定义位置和起飞顺序，不写死每个位对应的机型
-- T2 清障侧位 P2-1/P2-2
-- 升降梯 ELEV_1/ELEV_2；
-- 弹射器 CAT_1/CAT_2；
-- 着陆区 LAND_1；
-- 充电桩 CHG_1/CHG_2；
-- 加油口 FUEL_1/FUEL_2；
-- 牵引车池；
-- 机位依赖、覆盖关系、展翼约束。
+---
 
-不同任务初始位置由 `state_input.py` 的 `TASK_STATE_INPUT` 指定：
+## 3. 场景 state
+
+### 3.1 飞机状态
+
+`scenario.build_state()` 构造共用飞机骨架：
 
 ```python
-'T1': 所有飞机在 AIR
-'T2': 飞机在临时位
-'T3': 飞机在保障位
+state.aircraft = {
+    'A01': {
+        'type': 'A',
+        'power': '270V',
+        'pos': 'AIR',
+        'inbound': False,
+        'landing_time': None,
+        'takeoff_time': None,
+        'target_slot': None,
+        'assigned': False,
+        'powered': False,
+        'fueled': False,
+        'armed': False,
+        'ins_aligned': False,
+        'charge_pile': None,
+    },
+}
 ```
 
-### 2.2 任务输入 `task_input.py`
+| 字段 | 含义 | T1 | T2 | T3 |
+|---|---|---|---|---|
+| `type` | 飞机型号 | 用 | 用 | 用 |
+| `power` | 供电需求 | 不用 | 不用 | 用 |
+| `pos` | 当前所在位置 | 用 | 用 | 用 |
+| `inbound` | 是否入库 | 用 | 不用 | 不用 |
+| `landing_time` | 降落时间 | 用 | 不用 | 用（任务输入另给） |
+| `takeoff_time` | 起飞时间 | 不用 | 不用 | 用（任务输入另给） |
+| `target_slot` | 目标机位/升降梯 | 用 | 用 | 不用 |
+| `assigned` | 是否已被架次选中 | 不用 | 用 | 不用 |
+| `powered` | 是否通电 | 不用 | 不用 | 用 |
+| `fueled` | 是否加油完成 | 不用 | 初始为 True | 用 |
+| `armed` | 是否挂弹完成 | 不用 | 初始为 True | 用 |
+| `ins_aligned` | 惯导是否完成 | 不用 | 初始为 True | 用 |
+| `charge_pile` | 当前持有的充电桩 | 不用 | 不用 | 用 |
 
-任务输入只放飞行计划/起飞顺序：
+T1 的 `inbound/landing_time` 和 T2/T3 的时间字段由 `state_input.apply_task_state(...)` 写入。
+
+### 3.2 位置资源
+
+位置资源统一是 `ResourceModel`，`resource_kind` / `attributes.role` 决定用途。
+
+#### 保障位 support
+
+```python
+SUPPORT_SLOT_SPECS = {
+    'S1': {
+        'one_stop': True,
+        'type_compatible': ('A', 'B'),
+        'charge_piles': ('CHG_1', 'CHG_2'),
+        'fuel_ports': ('FUEL_1', 'FUEL_2'),
+    },
+}
+```
+
+| 字段 | 含义 |
+|---|---|
+| `one_stop` | 一站式保障位 |
+| `type_compatible` | 可保障机型 |
+| `charge_piles` | 本机位可接的充电桩 |
+| `fuel_ports` | 本机位可接的加油口 |
+
+#### 临时位 temp
+
+```text
+P1-1..P1-8: role='temp'
+```
+
+T1/T3 的 `SelfTransfer` 目标、T2 初始停放位置都用临时位。
+
+#### 目标起飞位 target
+
+场景只定义位置和顺序：
+
+```python
+TAKEOFF_SLOT_SEQUENCE = ('T01', 'T02', 'T03', 'T04', 'T05', 'T06')
+TAKEOFF_ORDER = {
+    'T01': 1, 'T02': 2, 'T03': 3,
+    'T04': 4, 'T05': 5, 'T06': 6,
+}
+```
+
+资源属性只有：
+
+```python
+{'role': 'target'}
+```
+
+**不写死机型**。具体 T01 是 A 还是 B，由任务输入决定：
+
+```python
+T2_TAKEOFF_ORDER = ['B', 'B', 'B', 'B', 'A', 'A']
+```
+
+生成：
+
+```python
+state.takeoff_slot_type = {
+    'T01': 'B', 'T02': 'B', 'T03': 'B',
+    'T04': 'B', 'T05': 'A', 'T06': 'A',
+}
+```
+
+#### 清障侧位
+
+```text
+P2-1 / P2-2: role='sideline'
+```
+
+T2 非起飞转移使用。
+
+#### 其他位置
+
+```text
+ELEV_1 / ELEV_2: role='elevator'    # T1 牵引目标
+LAND_1:          role='landing'     # T1/T3 降落
+CAT_1 / CAT_2:   role='catapult'    # T3 起飞
+```
+
+### 3.3 服务资源
+
+#### 充电桩
+
+```python
+CHG_1: {
+    'power_capability': ('270V', '115V'),
+    'covered_slots': ('S1', 'S2'),
+}
+```
+
+| 字段 | 含义 |
+|---|---|
+| `power_capability` | 能提供的供电类型 |
+| `covered_slots` | 覆盖哪些机位 |
+| 容量 | 当前为 1，一根线 |
+
+#### 加油口
+
+```python
+FUEL_1: {'covered_slots': ('S1', 'S2')}
+```
+
+油同质，只看覆盖关系；容量 1。
+
+#### 牵引车与机库
+
+```text
+TUG_POOL: 容量 2
+HANGAR:   容量 20
+```
+
+### 3.4 位置索引
+
+| 索引 | 内容 |
+|---|---|
+| `state.Resource_List` | 所有资源对象 |
+| `state.slot_resources` | 机位资源 |
+| `state.position_resources` | 机位 + 升降梯 + 着陆区 + 弹射器 |
+| `state.slot_owner` | 位置 ID -> 飞机 ID 或 None |
+| `state.slot_ids` | 所有机位 ID |
+| `state.temp_slot_ids` | 临时位 ID |
+| `state.elevator_ids` | 升降梯 ID |
+| `state.catapult_ids` | 弹射器 ID |
+| `state.landing_area_ids` | 着陆区 ID |
+| `state.charge_pile_resources` | 充电桩 ID -> 资源对象 |
+| `state.fuel_port_resources` | 加油口 ID -> 资源对象 |
+
+### 3.5 其他 state 字段
+
+| 字段 | 含义 |
+|---|---|
+| `state.takeoff_slot_sequence` | 目标位顺序 |
+| `state.takeoff_order` | 目标位 -> 起飞顺序号 |
+| `state.takeoff_slot_type` | 目标位 -> 机型，由任务输入生成 |
+| `state.temp_slot_exit_deps` | T2 临时位出位依赖 |
+| `state.slot_entry_deps` | T1 入位依赖（当前为空） |
+| `state.slot_exit_deps` | T1/T2 出位依赖（T2 使用） |
+| `state.slot_mutex_pairs` | T1 互斥机位对（当前为空） |
+| `state.slot_neighbors` | T3 展翼邻位关系 |
+| `state.wing_spread_table` | T3 展翼约束表 |
+
+### 3.6 初始占用
+
+`state_input.apply_task_state(...)` 根据 `TASK_STATE_INPUT` 设置：
+
+- 每架飞机的初始位置；
+- T2 的初始 `fueled/armed/ins_aligned`；
+- T1 的 `inbound/landing_time`；
+- T2 的目标位机型映射；
+- T3 的起飞/降落时间；
+- `slot_owner` 和初始占用时间轴。
+
+例如 T3：
+
+```text
+A01 -> S1
+B01 -> S2
+A02 -> S3
+B02 -> P1-1
+B03 -> P1-2
+B04 -> P1-3
+B05 -> P1-4
+B06 -> P1-5
+```
+
+T1 所有飞机初始在 `AIR`；  
+T2 的 8 架飞机按 `B01..B06 -> P1-1..P1-6, A01/A02 -> P1-7/P1-8` 停放。
+
+---
+
+## 4. 任务输入
 
 ```python
 T1_WAVES = [...]          # 波次、降落时间、是否入库
@@ -60,9 +266,60 @@ T2_TAKEOFF_ORDER = ['B', 'B', 'B', 'B', 'A', 'A']
 T3_WAVE_PLAN = [...]      # 波次、保障开始、起飞/降落时间
 ```
 
-不再把机位、资源、覆盖关系放进任务输入。
+T1/T3 的飞行计划只包含飞机 ID、时间、inbound 等；机型和供电需求由场景决定。
 
-## 3. pfile 启动
+---
+
+## 5. T2 递归清障
+
+顶层任务：
+
+```text
+TakeoffPreparation(type_sequence)
+└── ProcessAvailable(type_sequence, index)
+```
+
+递归逻辑：
+
+- 当前可用飞机满足 `type_sequence[index]`：生成起飞转移，`index+1`；
+- 没有可用需求飞机，但有 spare 飞机：生成清障转移，`index` 不变；
+- `index == len(type_sequence)`：结束。
+
+清障和起飞统一使用：
+
+```text
+TowTransfer(ac, to)
+```
+
+- 目标是起飞准备位：起飞转移，设置 `assigned=True`；
+- 目标不是起飞准备位：普通转移/清障，不占架次；
+- 不再使用 `sortie_id` / `state.sorties`；
+- 规划结果不输出 sortie 字段。
+
+目标位 `to` 是变量：
+
+- B 型候选：T01..T04；
+- A 型候选：T05..T06；
+- 清障候选：P2-1/P2-2。
+
+示例结果：
+
+```text
+B01 -> T01
+B02 -> T02
+B03 -> T03
+B04 -> T04
+B05 -> P2-1
+B06 -> P2-2
+A01 -> T05
+A02 -> T06
+```
+
+共 8 个原子任务。
+
+---
+
+## 6. 运行
 
 修改 `pfile.py` 顶部：
 
@@ -70,102 +327,71 @@ T3_WAVE_PLAN = [...]      # 波次、保障开始、起飞/降落时间
 TASK_TYPE = 'T1'   # 或 T2 / T3
 ```
 
-然后运行：
+然后：
 
 ```bash
 python pfile.py
 ```
 
-`pfile.py` 根据 `TASK_TYPE`：
+可选：
 
-- 从 `scenario.build_state()` 构造固定场景 state；
-- 调用 `state_input.apply_task_state(...)` 写入任务相关 state；
-- 从 `task_input` 取任务参数；
-- 生成根任务 `LargeScaleRecovery` / `TakeoffPreparation` / `WaveRotation`；
-- 调用规划器。
+```bash
+PLAN_VERBOSE=2 python pfile.py
+```
 
-T1 的 `inbound/landing_time` 由 `state_input.apply_task_state(...)` 写进 `state.aircraft`；飞行计划本身仍只在任务输入里。
+---
 
-## 4. 当前运行状态
+## 7. 当前运行状态
 
 | 任务 | 状态 | 说明 |
 |---|---|---|
 | T1 | 可运行 | 降落、临时位、升降梯、机库 |
-| T2 | 可运行 | 8 架飞机、6 个架次清障递归分解 |
+| T2 | 可运行 | 8 架飞机、6 个架次，递归清障 |
 | T3 | 可运行 | 保障链、起飞、降落、回收 |
 
-T2 使用 `ProcessAvailable(type_sequence, index)` 递归分解；
-`to` 目标位是原子任务的 `Instantiation` 变量，当前规划器支持单参数实例化。
+T2 规划结果为 8 个 `TowTransfer`：
 
-## 5. 规划器限制
-
-1. 一个任务仍然只支持一个 `Instantiation` spec；T2 的 `to` 是单参数变量，因此可用；
-2. 方法级变量实例化仍未实现，T2 的飞机选择是确定性的；
-3. T3 的一站式位仍按方法分解时当前状态判断是否空闲；
-4. `Refuel` 和 `Arm` 当前是固定顺序，实际应互斥、可换序；
-5. `ResourceBinding` 已不再使用，资源实例由 `Instantiation` 选择。
-
-## 6. T2 的 check_pre
-
-T2 不再使用单独的 `check_pre` 函数。  
-方法里直接调用谓词：
-
-```python
-if not p_demand_feasible(state, takeoff_type_sequence):
-    return False, []
-if not p_slot_count_ok(state, len(takeoff_type_sequence)):
-    return False, []
-if not p_slots_feasible(state, takeoff_type_sequence):
-    return False, []
+```text
+4 个 B 起飞
+2 个 B 清障
+2 个 A 起飞
 ```
 
-和 T1/T3 的方法/操作符写法保持一致。
+---
 
-## 7. 资源调度
+## 8. 规划器限制
 
-原子操作符不再因为“当前资源不可用”直接返回失败，而是：
+1. 一个任务只支持一个 `Instantiation` spec；
+2. 方法级变量实例化未实现，T2 的飞机 `ac` 仍是确定性选择；
+3. T2 的 `to` 是原子任务变量，当前规划器支持单参数实例化；
+4. T3 的一站式位仍按方法分解时当前状态判断；
+5. `ResourceBinding` 未使用；
+6. `ResourceEvents` 已移除，资源效果直接写在算子里。
 
-```python
-start = earliest_resource_start(state, resource, st, duration)
-```
+---
 
-内部调用：
+## 9. 尚未解决
 
-```python
-resource.calculate_available_time(...)
-```
+### 充电桩多电压容量
 
-取任务最早开始时间和资源最早可用时间的较大者，再用 `pin_start_end` 把动作开始/结束固定到该时间。
+当前一个充电桩仍按“一根线、容量 1”处理。  
+尚未实现直流/交流多口容量（例如 1 直流 + 2 交流）以及两种接口之间的互斥/联动。
 
-当前 provider 还会按“最早可用时间”排序候选：
+### 降落与转移互斥
 
-```python
-resource_rank(state, resource, st, duration)
-```
+当前尚未实现“有飞机降落时所有飞机都不能牵引转移”的全局互斥。
 
-这样 A01 占用 CHG_1 时，A02 会优先尝试 CHG_2、FUEL_2、CAT_2，而不是排在 CHG_1 后面等待。
+- 没有 `DECK_MOVE_LOCK`；
+- 没有 `LandBefore` / `LandAfter` 两段式降落；
+- 降落区间和转移区间仍可能重叠。
 
-当前已用于：
+后续可选：
 
-- T1：`Land`、`SelfTransfer`、`TowTransfer`
-- T2：`TowTransfer`
-- T3：`Refuel`、`SetPower`、`Land`、`SelfTransfer`、`TowTransfer`
+- 增加全局 `DECK_MOVE_LOCK` 资源；
+- 或给所有降落和转移加时间互斥约束；
+- 再用状态标志做补充检查。
 
-## 8. 运行
+### depth 已删除
 
-```bash
-cd FJ-planner
-python case/case_unified_t123/pfile.py
-```
-
-任务类型在 `pfile.py` 顶部修改：
-
-```python
-TASK_TYPE = 'T1'   # 或 T2 / T3
-```
-
-可加：
-
-```bash
-PLAN_VERBOSE=2 python case/case_unified_t123/pfile.py
-```
+机位 `depth` 属性和 `state.slot_depth` 已删除。  
+机位候选现在只依赖干涉关系、容量和能力，不再按深度排序。

@@ -25,21 +25,18 @@ SUPPORT_SLOT_SPECS = {
         'type_compatible': ('A', 'B'),
         'charge_piles': ('CHG_1', 'CHG_2'),
         'fuel_ports': ('FUEL_1', 'FUEL_2'),
-        'depth': 1,
     },
     'S2': {
         'one_stop': True,
         'type_compatible': ('A', 'B'),
         'charge_piles': ('CHG_1', 'CHG_2'),
         'fuel_ports': ('FUEL_1', 'FUEL_2'),
-        'depth': 2,
     },
     'S3': {
         'one_stop': False,
         'type_compatible': ('A', 'B'),
         'charge_piles': ('CHG_2',),
         'fuel_ports': ('FUEL_2',),
-        'depth': 3,
     },
 }
 
@@ -134,14 +131,13 @@ def build_state():
 
     for index, slot_id in enumerate(TEMP_SLOT_IDS, 1):
         res = _reusable(slot_id, '机位', 1)
-        res.attributes = {'role': 'temp', 'depth': 10 + index}
+        res.attributes = {'role': 'temp'}
         positions.append(res)
 
     for slot_id in TAKEOFF_SLOT_SEQUENCE:
         res = _reusable(slot_id, '机位', 1)
         res.attributes = {
             'role': 'target',
-            'depth': TAKEOFF_ORDER[slot_id],
         }
         positions.append(res)
 
@@ -162,7 +158,7 @@ def build_state():
 
     for index, slot_id in enumerate(SIDELINE_SLOT_IDS, 1):
         res = _reusable(slot_id, '机位', 1)
-        res.attributes = {'role': 'sideline', 'depth': 20 + index}
+        res.attributes = {'role': 'sideline'}
         positions.append(res)
 
     charge_piles = []
@@ -195,10 +191,6 @@ def build_state():
 
     state.slot_ids = tuple(state.slot_resources)
     state.temp_slot_ids = tuple(TEMP_SLOT_IDS)
-    state.slot_depth = {
-        slot_id: r.attributes.get('depth', 0)
-        for slot_id, r in state.slot_resources.items()
-    }
     state.elevator_ids = tuple(ELEVATOR_IDS)
     state.catapult_ids = tuple(CATAPULT_IDS)
     state.landing_area_ids = tuple(LANDING_AREA_IDS)

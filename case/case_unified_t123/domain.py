@@ -88,10 +88,6 @@ def p_slot_role(state, pos, role):
     return resource is not None and resource.attributes.get('role') == role
 
 
-def p_slot_depth(state, slot):
-    return state.slot_depth.get(slot, 0)
-
-
 def p_slot_one_stop(state, slot):
     resource = state.slot_resources.get(slot)
     return resource is not None and resource.attributes.get('one_stop', False)
@@ -197,9 +193,8 @@ def one_stop_slot(state, task, spec):
         if p_slot_one_stop(state, slot)
         and p_slot_support_ok(state, ac, slot)
     ]
-    return tuple(sorted(candidates, key=lambda slot: (
-        resource_rank(state, state.slot_resources[slot], st, float('inf')),
-        state.slot_depth.get(slot, 0),
+    return tuple(sorted(candidates, key=lambda slot: resource_rank(
+        state, state.slot_resources[slot], st, float('inf')
     )))
 
 
@@ -207,9 +202,8 @@ def temp_slot(state, task, spec):
     st = task.get('StartTime')
     return tuple(sorted(
         state.temp_slot_ids,
-        key=lambda slot: (
-            resource_rank(state, state.slot_resources[slot], st, float('inf')),
-            state.slot_depth.get(slot, 0),
+        key=lambda slot: resource_rank(
+            state, state.slot_resources[slot], st, float('inf')
         ),
     ))
 
@@ -224,7 +218,6 @@ def support_slot_for_tow(state, task, spec):
     return tuple(sorted(candidates, key=lambda slot: (
         resource_rank(state, state.slot_resources[slot], st, float('inf')),
         not p_slot_one_stop(state, slot),
-        state.slot_depth.get(slot, 0),
     )))
 
 
@@ -857,12 +850,11 @@ def p_slot_layout_ok(state, slot):
     )
 
 
-def temp_slot_inner_first(state, task, spec):
+def temp_slot_candidates(state, task, spec):
     candidates = [
         slot for slot in state.temp_slot_ids
         if p_slot_layout_ok(state, slot)
     ]
-    candidates.sort(key=lambda slot: p_slot_depth(state, slot), reverse=True)
     return tuple(candidates)
 
 
@@ -1009,7 +1001,7 @@ def M_AircraftRecovery(state, ac, st=None, et=None, count=0, res=None):
                     'param_index': 1,
                     'variable': slot_var,
                     'kind': 'slot',
-                    'rule': 'temp_slot_inner_first',
+                    'rule': 'temp_slot_candidates',
                 },
             ),
         },
@@ -1413,7 +1405,7 @@ TIR_Pyhop.declare_instantiation_rules(
     fuel_port_for_slot=fuel_port_for_slot,
     free_catapult=free_catapult,
     free_landing_area=free_landing_area,
-    temp_slot_inner_first=temp_slot_inner_first,
+    temp_slot_candidates=temp_slot_candidates,
     free_elevator=free_elevator,
     outermost_aircraft=outermost_aircraft,
     target_slot=target_slot,
