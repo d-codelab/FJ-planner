@@ -13,6 +13,7 @@ from process_module.temporal_process import (
 )
 import htn_planner.TIR_Pyhop as TIR_Pyhop
 import resource_rules
+from path_service import MoveRequest, PathReservation, PositionOccupancy
 
 
 RULES = resource_rules.get_rules()
@@ -49,7 +50,10 @@ def active_temp_slots(state):
 
 
 def earliest_resource_start(state, resource, st, duration=1, quantity=1):
-    earliest = get_earliest_can_start_time(state.stn, st)
+    if isinstance(st, str):
+        earliest = get_earliest_can_start_time(state.stn, st)
+    else:
+        earliest = st
     if earliest == float('inf'):
         return None
     window = resource.calculate_available_time(quantity, duration, earliest)
@@ -73,6 +77,143 @@ def resource_rank(state, resource, st, duration=1):
     if start is None:
         return (1, float('inf'), resource.resource_id)
     return (0, start, resource.resource_id)
+
+
+def earliest_joint_start(state, requirements, st):
+    """多个资源同时可用的最早时间。
+
+    requirements: [(resource, quantity, duration), ...]
+    duration=0 表示只要求该时刻可用，duration=inf 表示要求从开始后一直可用。
+    """
+    if isinstance(st, str):
+        current = get_earliest_can_start_time(state.stn, st)
+    else:
+        current = st
+    if current == float('inf'):
+        return None
+    for _ in range(64):
+        candidate = current
+        for resource, quantity, duration in requirements:
+            if resource is None:
+                return None
+            start = earliest_resource_start(
+                state, resource, candidate,
+                duration=duration, quantity=quantity,
+            )
+            if start is None:
+                return None
+            if start > candidate:
+                candidate = start
+        if abs(candidate - current) < 1e-9:
+            return candidate
+        current = candidate
+    return None
+
+
+# ---------------------------------------------------------------------------
+# 路径层调用
+# ---------------------------------------------------------------------------
+
+def _wing_state(state, ac):
+    info = state.aircraft[ac]
+    return 'spread' if info.get('wing_mode') else 'folded'
+
+
+def _occupied_positions(state):
+    out = []
+    for pos, owner in getattr(state, 'slot_owner', {}).items():
+        if owner is None:
+            continue
+        info = state.aircraft[owner]
+        out.append(PositionOccupancy(
+            position_id=pos,
+            aircraft_id=owner,
+            aircraft_type=info.get('type'),
+            aircraft_size=info.get('type'),
+            wing_state=_wing_state(state, owner),
+            heading=None,
+        ))
+    return tuple(out)
+
+
+def _existing_path_reservations(state):
+    out = []
+    for segment_id, items in getattr(state, 'path_reservations', {}).items():
+        for item in items:
+            out.append(PathReservation(
+                request_id=item['request_id'],
+                segment_id=segment_id,
+                start=float(item['start']),
+                end=float(item['end']),
+                move_mode=item['move_mode'],
+                aircraft_id=item['aircraft_id'],
+                footprint=tuple(item.get('footprint', ())),
+            ))
+    return tuple(out)
+
+
+def _build_move_request(state, ac, move_mode, from_pos, to_pos, start, st):
+    info = state.aircraft[ac]
+    request_id = '%s:%s:%s->%s:%s' % (
+        getattr(state, 'task_type', 'T'), ac, from_pos, to_pos, st,
+    )
+    return MoveRequest(
+        request_id=request_id,
+        layout_version=getattr(state, 'layout_version', 'deck_v1'),
+        move_mode=move_mode,
+        from_pos=from_pos,
+        to_pos=to_pos,
+        aircraft_id=ac,
+        aircraft_type=info.get('type', ''),
+        aircraft_size=info.get('type', ''),
+        wing_state=_wing_state(state, ac),
+        earliest_start=float(start),
+        tug_type='TUG_BAR' if move_mode == 'tow' else None,
+        tug_count=1 if move_mode == 'tow' else 0,
+        occupied_positions=_occupied_positions(state),
+        path_reservations=_existing_path_reservations(state),
+    )
+
+
+def _commit_path_reservations(state, request, result):
+    for segment in result.segments:
+        state.path_reservations.setdefault(segment.segment_id, []).append({
+            'request_id': request.request_id,
+            'start': segment.enter_time,
+            'end': segment.exit_time,
+            'move_mode': request.move_mode,
+            'aircraft_id': request.aircraft_id,
+            'footprint': tuple(segment.footprint),
+        })
+
+
+def estimate_move_duration(state, ac, move_mode, from_pos, to_pos, start, st):
+    """调用路径层；不可行返回 None。
+
+    第一版只消费 duration；segments 写入 state.path_reservations，
+    为后续路径冲突检查保留。
+    """
+    service = getattr(state, 'path_service', None)
+    if service is None:
+        return {'self': 180.0, 'tow': 600.0}.get(move_mode)
+
+    request = _build_move_request(
+        state, ac, move_mode, from_pos, to_pos, start, st,
+    )
+    result = service.estimate(request)
+
+    if not result.feasible:
+        return None
+    if not result.path:
+        raise ValueError('path service returned empty path for %s' % request.request_id)
+    if result.duration <= 0:
+        raise ValueError('path service returned non-positive duration for %s'
+                         % request.request_id)
+    if result.earliest_start is not None and result.earliest_start > start + 1e-9:
+        return None
+
+    _commit_path_reservations(state, request, result)
+    return float(result.duration)
 
 
 # ---------------------------------------------------------------------------
@@ -224,6 +365,53 @@ def p_charge_quota_ok(state, ac, pile, moment=None):
     return (port_quota_used(state, port, moment) + need) <= total
 
 
+def charge_requirements(state, ac, pile):
+    """按飞机电压返回充电所需资源。
+
+    270V:
+      - 物理 270V 电缆可用；
+      - 同物理口下所有 115V 电缆从开始起空闲；
+      - 115V 互斥锁至少剩 1 个名额。
+    115V:
+      - 物理 115V 电缆可用；
+      - 115V 互斥锁满容量。
+    共享额度由 p_charge_quota_ok 在最终开始时刻校验。
+    """
+    voltage = state.aircraft[ac]['power']
+    cable = state.charge_pile_resources.get(pile)
+    if cable is None:
+        return voltage, None, []
+
+    requirements = [(cable, 1, float('inf'))]
+    port = RULES.charge_port_of(pile)
+    lock = state.charge_lock_resources.get(port) if port is not None else None
+
+    if RULES.voltage_exclusion_enabled() and lock is not None:
+        if voltage == '270V':
+            for member in RULES.charge_quota_ports().get(port, ()):
+                member_res = state.charge_pile_resources.get(member)
+                if member_res is not None and _voltage_of(member_res) == '115V':
+                    requirements.append((member_res, 1, float('inf')))
+            requirements.append((lock, 1, 1))
+        elif voltage == '115V':
+            requirements.append((lock, RULES.voltage_lock_capacity(), 1))
+
+    return voltage, cable, requirements
+
+
+def charge_start(state, ac, pile, st):
+    """充电可开始时间：电缆、电压互斥锁、共享额度同时满足。"""
+    voltage, cable, requirements = charge_requirements(state, ac, pile)
+    if cable is None or not requirements:
+        return None
+    start = earliest_joint_start(state, requirements, st)
+    if start is None:
+        return None
+    if not p_charge_quota_ok(state, ac, pile, start):
+        return None
+    return start
+
+
 def p_slot_power_ok(state, ac, slot):
     resource = state.slot_resources.get(slot)
     if resource is None:
@@ -347,9 +535,9 @@ def support_slot_for_tow(state, task, spec):
 
 
 def charge_pile_for_slot(state, task, spec):
-    """充电口候选：电压匹配 + 覆盖关系 + 共享额度够。
+    """充电口候选：电压匹配 + 覆盖关系 + 电压互斥 + 共享额度够。
 
-    额度不足的口直接筛掉，避免规划器反复尝试接不上的口。
+    只在最终可开始时间校验共享额度，避免额度不足的口被反复尝试。
     """
     ac = spec['args']['aircraft']
     slot = state.aircraft[ac]['pos']
@@ -357,16 +545,20 @@ def charge_pile_for_slot(state, task, spec):
     if slot_res is None:
         return ()
     st = task.get('StartTime')
-    candidates = [
-        pile for pile in slot_res.attributes.get('charge_piles', ())
-        if p_charge_pile_power_ok(state, ac, pile)
-        and slot in state.charge_pile_resources[pile].attributes.get('covered_slots', ())
-        and p_charge_quota_ok(state, ac, pile)
-    ]
-    candidates.sort(key=lambda pile: resource_rank(
-        state, state.charge_pile_resources[pile], st, duration=float('inf')
-    ))
-    return tuple(candidates)
+
+    ranked = []
+    for pile in slot_res.attributes.get('charge_piles', ()):
+        if not p_charge_pile_power_ok(state, ac, pile):
+            continue
+        if slot not in state.charge_pile_resources[pile].attributes.get('covered_slots', ()):
+            continue
+        start = charge_start(state, ac, pile, st)
+        if start is None:
+            continue
+        ranked.append((start, pile))
+
+    ranked.sort()
+    return tuple(pile for _, pile in ranked)
 
 
 def fuel_port_for_slot(state, task, spec):
@@ -776,7 +968,7 @@ def M_TransferAfterLanding(state, ac, st=None, et=None, count=0, res=None):
             'Parameters': [ac, support_var, None],
             'StartTime': tow_st,
             'EndTime': et,
-            'ResourceDemand': {'牵引车': 1},
+            'ResourceDemand': {'牵引设备': 1},
             'Instantiation': (
                 {
                     'param_index': 1,
@@ -829,16 +1021,22 @@ def SetPower(state, ac, mode, pile=None, st=None, et=None, resource=None):
             return False, [], 0
         if not p_charge_pile_power_ok(state, ac, pile):
             return False, [], 0
-        pile_res = state.charge_pile_resources.get(pile)
-        if pile_res is None:
+
+        voltage, cable, requirements = charge_requirements(state, ac, pile)
+        if cable is None or not requirements:
             return False, [], 0
-        start = earliest_resource_start(state, pile_res, st, duration=float("inf"))
+
+        start = charge_start(state, ac, pile, st)
         if start is None:
             return False, [], 0
-        # 共享额度校验：同一物理口内的电压电缆共用一份供电额度
-        if not p_charge_quota_ok(state, ac, pile, start):
-            return False, [], 0
-        pile_res.update_timeline(start, float('inf'), 1)
+
+        cable.update_timeline(start, float('inf'), 1)
+        if voltage == '270V' and RULES.voltage_exclusion_enabled():
+            port = RULES.charge_port_of(pile)
+            lock = state.charge_lock_resources.get(port) if port is not None else None
+            if lock is not None:
+                lock.update_timeline(start, float('inf'), 1)
+
         state.aircraft[ac]['powered'] = True
         state.aircraft[ac]['charge_pile'] = pile
         return state, pin_start_end(st, et, start, duration), duration
@@ -851,6 +1049,12 @@ def SetPower(state, ac, mode, pile=None, st=None, et=None, resource=None):
     if pile is not None:
         pile_res = state.charge_pile_resources[pile]
         pile_res.update_timeline(start, float('inf'), -1)
+        if (state.aircraft[ac]['power'] == '270V'
+                and RULES.voltage_exclusion_enabled()):
+            port = RULES.charge_port_of(pile)
+            lock = state.charge_lock_resources.get(port) if port is not None else None
+            if lock is not None:
+                lock.update_timeline(start, float('inf'), -1)
         state.aircraft[ac]['charge_pile'] = None
     return state, pin_start_end(st, et, start, duration), duration
 
@@ -923,7 +1127,12 @@ def SelfTransfer(state, ac, to, st=None, et=None, resource=None):
     if start is None:
         return False, [], 0
 
-    duration = 180
+    duration = estimate_move_duration(
+        state, ac, 'self', frm, to, start, st,
+    )
+    if duration is None:
+        return False, [], 0
+
     frm_res.update_timeline(start, float('inf'), -1)
     to_res.update_timeline(start, float('inf'), 1)
     state.slot_owner[frm] = None
@@ -959,7 +1168,12 @@ def TowTransfer(state, ac, to, sortie_id=None, st=None, et=None, resource=None):
     if start is None:
         return False, [], 0
 
-    duration = 600
+    duration = estimate_move_duration(
+        state, ac, 'tow', frm, to, start, st,
+    )
+    if duration is None:
+        return False, [], 0
+
     frm_res.update_timeline(start, float('inf'), -1)
     to_res.update_timeline(start, float('inf'), 1)
     state.slot_owner[frm] = None
@@ -1272,7 +1486,7 @@ def M_InboundColumn(state, wave, st=None, et=None, count=0, res=None):
             'Parameters': [ac, to_var, None],
             'StartTime': tow_st,
             'EndTime': tow_et,
-            'ResourceDemand': {'牵引车': 1},
+            'ResourceDemand': {'牵引设备': 1},
             'Instantiation': (
                 {
                     'param_index': 1,
@@ -1334,12 +1548,20 @@ def p_not_assigned(state, ac):
 
 def p_can_exit(state, ac):
     slot = state.aircraft[ac]['pos']
-    deps = state.temp_slot_exit_deps.get(slot, ())
+    deps = RULES.exit_deps(slot)
     return all(state.slot_owner.get(dep) is None for dep in deps)
 
 
 def p_outermost(state, ac):
     return p_can_exit(state, ac)
+
+
+def p_aircraft_needed(state, ac, type_sequence, index):
+    return state.aircraft[ac]['type'] in type_sequence[index:]
+
+
+def p_aircraft_spare(state, ac, type_sequence, index):
+    return not p_aircraft_needed(state, ac, type_sequence, index)
 
 
 def p_target_slot_type(state, slot, aircraft_type):
@@ -1424,7 +1646,7 @@ def M_TakeoffPreparation(state, takeoff_type_sequence,
             'Parameters': [ac_var, to_var, sortie_id],
             'StartTime': tow_st,
             'EndTime': tow_et,
-            'ResourceDemand': {'Tug': 1},
+            'ResourceDemand': {'牵引设备': 1},
             'Instantiation': (
                 {
                     'param_index': 0,
@@ -1449,6 +1671,124 @@ def M_TakeoffPreparation(state, takeoff_type_sequence,
 
 
 # ---------------------------------------------------------------------------
+# T2 递归机位扫描
+# ---------------------------------------------------------------------------
+
+def available_aircraft(state):
+    """还在可出位工位、未分配、且当前可出位的飞机。"""
+    active = set(active_slots(state))
+    return [
+        ac for ac in state.aircraft
+        if p_can_exit(state, ac)
+        and not p_assigned(state, ac)
+        and state.aircraft[ac]['pos'] in active
+    ]
+
+
+def M_TakeoffPreparationRecursive(state, type_sequence,
+                                   st=None, et=None, count=0, res=None):
+    if len(state.takeoff_slot_sequence) < len(type_sequence):
+        return False, []
+    if not p_demand_feasible(state, type_sequence):
+        return False, []
+    if not p_slots_feasible(state, type_sequence):
+        return False, []
+
+    for i, aircraft_type in enumerate(type_sequence):
+        slot = state.takeoff_slot_sequence[i]
+        if not p_target_slot_type(state, slot, aircraft_type):
+            return False, []
+
+    return [{
+        'TaskName': 'ProcessAvailable',
+        'Parameters': [type_sequence, 0],
+        'StartTime': st,
+        'EndTime': et,
+        'ResourceDemand': {},
+    }], []
+
+
+def M_ProcessAvailable(state, type_sequence, index,
+                       st=None, et=None, count=0, res=None):
+    if index >= len(type_sequence):
+        return [], [
+            TemporalConstraint(st, et, 0),
+            TemporalConstraint(et, st, 0),
+        ]
+
+    available = available_aircraft(state)
+    if not available:
+        return False, []
+
+    next_type = type_sequence[index]
+    needed = [
+        ac for ac in available
+        if p_aircraft_type(state, ac, next_type)
+    ]
+
+    if needed:
+        ac = needed[0]
+        next_index = index + 1
+        sortie_id = 'S%02d' % (index + 1)
+        move_st = 'takeoff_st_%s_%d' % (ac, count)
+        move_et = 'takeoff_et_%s_%d' % (ac, count)
+        to_var = Var('to_%s_%d' % (ac, count), (), 'slot')
+        move_rule = 'target_slot'
+        move_args = {'type': next_type}
+    else:
+        spare = [
+            ac for ac in available
+            if p_aircraft_spare(state, ac, type_sequence, index)
+        ]
+        if not spare:
+            return False, []
+
+        ac = spare[0]
+        next_index = index
+        sortie_id = None
+        move_st = 'clear_st_%s_%d' % (ac, count)
+        move_et = 'clear_et_%s_%d' % (ac, count)
+        to_var = Var('clear_%s_%d' % (ac, count), (), 'position')
+        move_rule = 'transfer_slot_for_unit'
+        move_args = {'aircraft': ac}
+
+    next_st = 'process_st_%s_%d' % (ac, count)
+
+    subtasks = [
+        {
+            'TaskName': 'TowTransfer',
+            'Parameters': [ac, to_var, sortie_id],
+            'StartTime': move_st,
+            'EndTime': move_et,
+            'ResourceDemand': {'牵引设备': 1},
+            'Instantiation': (
+                {
+                    'param_index': 1,
+                    'variable': to_var,
+                    'kind': 'slot',
+                    'rule': move_rule,
+                    'args': move_args,
+                },
+            ),
+        },
+        {
+            'TaskName': 'ProcessAvailable',
+            'Parameters': [type_sequence, next_index],
+            'StartTime': next_st,
+            'EndTime': et,
+            'ResourceDemand': {},
+        },
+    ]
+
+    constraints = [
+        TemporalConstraint(next_st, move_et, 0),
+        TemporalConstraint(move_st, st, 0),
+        TemporalConstraint(st, move_st, 0),
+    ]
+    return subtasks, constraints
+
+
+# ---------------------------------------------------------------------------
 # 声明
 # ---------------------------------------------------------------------------
 
@@ -1458,7 +1798,8 @@ TIR_Pyhop.declare_methods('LandingColumn', M_LandingColumn)
 TIR_Pyhop.declare_methods('AircraftRecovery', M_AircraftRecovery)
 TIR_Pyhop.declare_methods('InboundColumn', M_InboundColumn)
 
-TIR_Pyhop.declare_methods('TakeoffPreparation', M_TakeoffPreparation)
+TIR_Pyhop.declare_methods('TakeoffPreparation', M_TakeoffPreparationRecursive)
+TIR_Pyhop.declare_methods('ProcessAvailable', M_ProcessAvailable)
 
 TIR_Pyhop.declare_methods('WaveRotation', M_WaveRotation)
 TIR_Pyhop.declare_methods('Wave', M_Wave)

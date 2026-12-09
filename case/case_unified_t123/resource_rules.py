@@ -271,6 +271,13 @@ class ResourceRules:
                 return port
         return None
 
+    def voltage_exclusion_enabled(self):
+        return bool((self._service.get('voltage_exclusion') or {}).get('enabled'))
+
+    def voltage_lock_capacity(self):
+        exclusion = self._service.get('voltage_exclusion') or {}
+        return float(exclusion.get('lock_capacity') or 100)
+
     def elevator(self):
         return dict(self._service.get('elevator') or {})
 

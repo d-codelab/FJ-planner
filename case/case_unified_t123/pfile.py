@@ -1,9 +1,11 @@
 """统一起动文件。
 
-场景输入来自 scenario.py，任务输入来自 task_input.py。
-通过 TASK_TYPE 选择 T1/T2/T3 的顶层任务。
+场景输入来自 scenario.py；
+任务输入分别来自 inputs/t1.py、inputs/t2.py、inputs/t3.py。
+通过 TASK_TYPE 选择任务，并导出 output/result.json 供后处理程序使用。
 """
 
+import json
 import os
 import sys
 import time
@@ -16,54 +18,51 @@ sys.path.insert(0, case_dir)
 
 import domain
 import scenario
-import task_input
 import htn_planner.TIR_Pyhop as TIR_Pyhop
 import htn_planner.plan_utils as utils
+from inputs import load
 from process_module.temporal_process import TemporalConstraint
 
 
 # ====== 在这里选择任务 ======
-# 可选：'T1' / 'T2' / 'T3'
-TASK_TYPE = 'T3'
+# 可选：'T1' / 'T2' / 'T3'，也可用环境变量 TASK_TYPE 覆盖
+TASK_TYPE = os.environ.get('TASK_TYPE', 'T3').upper()
 
 
-def build_root(task_type, state):
-    if task_type == 'T1':
-        return {
-            'TaskName': 'LargeScaleRecovery',
-            'Parameters': [task_input.T1_WAVES],
-            'StartTime': 'T_st',
-            'EndTime': 'T_et',
-            'ResourceDemand': {},
-        }
-
-    if task_type == 'T2':
-        sequence = task_input.T2_TAKEOFF_ORDER
-        state.sorties = {
-            'S%02d' % (i + 1): {'aircraft': None}
-            for i in range(len(sequence))
-        }
-        # 机位本身只有起飞顺序；具体型号由飞行计划的起飞顺序决定
-        state.takeoff_slot_type = {}
-        for slot in state.takeoff_slot_sequence:
-            order = state.takeoff_order[slot]
-            if order <= len(sequence):
-                state.takeoff_slot_type[slot] = sequence[order - 1]
-        return {
-            'TaskName': 'TakeoffPreparation',
-            'Parameters': [sequence],
-            'StartTime': 'T_st',
-            'EndTime': 'T_et',
-            'ResourceDemand': {},
-        }
-
+def build_root(task):
     return {
-        'TaskName': 'WaveRotation',
-        'Parameters': [task_input.T3_WAVE_PLAN],
+        'TaskName': task.ROOT_TASK,
+        'Parameters': [task.PARAMETERS],
         'StartTime': 'T_st',
         'EndTime': 'T_et',
         'ResourceDemand': {},
     }
+
+
+def export_result(task_type, makespan, result):
+    actions = []
+    for item in result:
+        actions.append({
+            'name': item[0],
+            'params': list(item[1:-2]),
+            'start': item[-2],
+            'end': item[-1],
+        })
+
+    payload = {
+        'task_type': task_type,
+        'makespan': makespan,
+        'actions': actions,
+    }
+
+    output_dir = os.path.join(case_dir, 'output')
+    os.makedirs(output_dir, exist_ok=True)
+    task_path = os.path.join(output_dir, 'result_%s.json' % task_type)
+    latest_path = os.path.join(output_dir, 'result.json')
+    for path in (task_path, latest_path):
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
+    return latest_path
 
 
 def main():
@@ -71,15 +70,11 @@ def main():
     if task_type not in ('T1', 'T2', 'T3'):
         raise SystemExit('TASK_TYPE must be T1/T2/T3')
 
+    task = load(task_type)
     state = scenario.build_state(task_type)
+    task.apply_state(state)
 
-    if task_type == 'T1':
-        for wave in task_input.T1_WAVES:
-            for item in wave['aircraft']:
-                state.aircraft[item['id']]['inbound'] = item['inbound']
-                state.aircraft[item['id']]['landing_time'] = item['landing_time']
-
-    root = build_root(task_type, state)
+    root = build_root(task)
     constraints = [
         TemporalConstraint('T_st', 'RT', 0),
         TemporalConstraint('RT', 'T_et', 20000),
@@ -105,14 +100,13 @@ def main():
         print('规划失败')
         return
 
-    print('** Makespan:', utils.get_finished_time(result))
-    print('** 动作 **')
-    for item in result:
-        print(item)
+    makespan = utils.get_finished_time(result)
+    print('** Makespan:', makespan)
 
-    print('\n** 资源时间轴 **')
-    for resource in TIR_Pyhop.FINAL_STATE.Resource_List:
-        print('%s: %s' % (resource.resource_id, resource.quantity_timeline))
+    result_path = export_result(task_type, makespan, result)
+    print('结果已写入：', result_path)
+    print('甘特图：python report/gantt.py')
+    print('简令：  python report/briefing.py')
 
 
 if __name__ == '__main__':

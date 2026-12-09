@@ -12,9 +12,9 @@
 | 牵引车池 | `scenario.py` | 场景固定 |
 | 起飞位顺序 | `scenario.py` | 位置本身只有顺序，不绑定机型 |
 | 飞机初始位置 | `scenario.py` | 不同任务从不同初始位置开始 |
-| T1 波次、降落时间、是否入库 | `task_input.py` | 任务输入 |
-| T2 起飞类型顺序 | `task_input.py` | 任务输入；目标位对应机型由它决定 |
-| T3 波次、保障开始、起飞/降落时间 | `task_input.py` | 任务输入 |
+| T1 波次、降落时间、是否入库 | `inputs/t1.py` | 任务输入 |
+| T2 起飞类型顺序 | `inputs/t2.py` | 任务输入；目标位对应机型由它决定 |
+| T3 波次、保障开始、起飞/降落时间 | `inputs/t3.py` | 任务输入 |
 
 T2 的目标位**不在场景里写死型号**。场景只给：
 
@@ -49,7 +49,7 @@ state.aircraft = {
     'A01': {
         'type': 'A',
         'power': '270V',
-        'pos': 'S1',
+        'pos': 'P1-3',
         'inbound': False,
         'landing_time': None,
         'takeoff_time': None,
@@ -90,12 +90,12 @@ T1 的 `inbound/landing_time` 在 `pfile.py` 里从 `T1_WAVES` 写回 `state.air
 
 ```python
 SUPPORT_SLOT_SPECS = {
-    'S1': {
+    'P1-3': {
         'one_stop': True,
         'type_compatible': ('A', 'B'),
-        'charge_piles': ('CHG_1', 'CHG_2'),
-        'fuel_ports': ('FUEL_1', 'FUEL_2'),
-        'depth': 1,
+        'charge_piles': ('CHG_6_270', 'CHG_6_115'),
+        'fuel_ports': ('OIL_6',),
+        'depth': 3,
     },
 }
 ```
@@ -136,7 +136,7 @@ TAKEOFF_ORDER = {'T01': 1, 'T02': 2}
 {'role': 'target', 'depth': 1}
 ```
 
-**不写死机型**。具体 T01 是 A 还是 B，由 `task_input.T2_TAKEOFF_ORDER` 决定，`pfile.py` 生成 `state.takeoff_slot_type`。
+**不写死机型**。具体 T01 是 A 还是 B，由 `inputs/t2.py` 的 `TAKEOFF_ORDER` 决定，`pfile.py` 生成 `state.takeoff_slot_type`。
 
 ### 3.4 升降梯 elevator
 
@@ -164,37 +164,41 @@ T3 起飞使用。
 
 ## 4. 服务资源
 
-### 4.1 充电桩
+### 4.1 充电口
+
+充电口按电压拆成独立实例，容量取电缆根数：
 
 ```python
-CHG_1: {
-    'power_capability': ('270V', '115V'),
-    'covered_slots': ('S1', 'S2'),
-}
+CHG_6_270: {'power_kind': '270V', 'cable_count': 4, 'covered_slots': (...)}
+CHG_6_115: {'power_kind': '115V', 'cable_count': 2, 'covered_slots': (...)}
 ```
 
 | 字段 | 含义 |
 |---|---|
-| `power_capability` | 能提供的供电类型 |
-| `covered_slots` | 覆盖哪些机位 |
-| 容量 | 当前为 1，一根线 |
+| `power_kind` | 该实例的电压 |
+| `cable_count` | 物理电缆根数，即该实例容量 |
+| `covered_slots` | 覆盖哪些工位 |
+
+同一物理口下的 270V/115V 实例共用一份供电额度，并额外有一把 115V 互斥锁。
+详见 [`rules/README.md`](rules/README.md) 第 7 节。
 
 ### 4.2 加油口
 
 ```python
-FUEL_1: {'covered_slots': ('S1', 'S2')}
+OIL_1: {'covered_slots': ('P3-1', 'P3-2')}
 ```
 
 油同质，只看覆盖关系；容量 1。
 
-### 4.3 牵引车与机库
+### 4.3 牵引设备与缓冲库
 
 ```python
-TUG_POOL: 容量 2
+TUG_BAR: 容量 9
+TUG_BARLESS: 容量 3
 HANGAR: 容量 20
 ```
 
-牵引车是池化资源，不区分个体。
+牵引设备是池化资源，不区分个体。
 
 ## 5. 位置索引
 
@@ -203,16 +207,23 @@ HANGAR: 容量 20
 | 索引 | 内容 |
 |---|---|
 | `state.Resource_List` | 所有资源对象 |
-| `state.slot_resources` | 只放 `resource_kind == '机位'` |
-| `state.position_resources` | 机位 + 升降梯 + 着陆区 + 弹射器 |
+| `state.slot_resources` | 工位 + 目标位 |
+| `state.position_resources` | 工位 + 目标位 + 升降通道 + 回收区 + 发车位 + 转场位 |
 | `state.slot_owner` | 位置 ID -> 飞机 ID 或 None |
-| `state.slot_depth` | 机位 ID -> 深度 |
-| `state.slot_ids` | 所有机位 ID |
-| `state.temp_slot_ids` | 临时位 ID |
-| `state.elevator_ids` | 升降梯 ID |
-| `state.catapult_ids` | 弹射器 ID |
-| `state.landing_area_ids` | 着陆区 ID |
-| `state.charge_pile_resources` | 充电桩 ID -> 资源对象 |
+| `state.slot_depth` | 工位 ID -> 深度 |
+| `state.slot_ids` | 所有工位/目标位 ID |
+| `state.active_slot_ids` | 本任务参与规划的工位 |
+| `state.temp_slot_ids` | 可兼任中转位的工位 |
+| `state.one_stop_slot_ids` | 一站式保障位 |
+| `state.elevator_ids` | 升降通道 ID |
+| `state.catapult_ids` | 发车位 ID |
+| `state.landing_area_ids` | 回收区 ID |
+| `state.transfer_slot_ids` | 转场位 ID |
+| `state.charge_pile_resources` | 充电实例 ID -> 资源对象 |
+| `state.charge_lock_resources` | 物理充电口 ID -> 115V 互斥锁 |
+| `state.path_service` | 路径层服务（当前为 FixedPathService） |
+| `state.path_reservations` | 路段 ID -> 已提交的路径预留 |
+| `state.layout_version` | 路径层布局版本 |
 | `state.fuel_port_resources` | 加油口 ID -> 资源对象 |
 
 ## 6. 其他 state 字段
@@ -262,7 +273,7 @@ T1 所有飞机初始在 `AIR`；T2 在临时位。
 earliest_resource_start(state, resource, st, duration)
 ```
 
-Provider 还会按最早可用时间排序，例如 A01 占用 CHG_1 时，A02 会优先选 CHG_2。
+Provider 还会按最早可用时间排序，例如 A01 占用 CHG_7 时，A02 会优先选其他充电实例。
 
 ## 9. 按《资源描述 1.0》重构后的配置
 
@@ -306,6 +317,10 @@ Provider 还会按最早可用时间排序，例如 A01 占用 CHG_1 时，A02 �
 同一个物理口，同组成员共用一份额度。例如 `CHG_P6` 的额度是
 4 根 270V × 1 + 2 根 115V × 2 = 8。详见 [`rules/README.md`](rules/README.md) 第 7 节。
 
+**电压互斥**：同一物理口下还有一把 115V 互斥锁。270V 占用时锁减 1，
+115V 必须等锁满容量才能接入。锁资源由 `scenario.py` 创建，规则在
+`rules/service_resource.json` 的 `voltage_exclusion`。
+
 ### 9.3 其他资源
 
 | 类型 | 实例 | 容量 |
@@ -333,30 +348,18 @@ Provider 还会按最早可用时间排序，例如 A01 占用 CHG_1 时，A02 �
 | 任务 | 可用工位 | 状态 |
 |---|---|---|
 | T3 | `P1-1` … `P1-12` | 跑通，Makespan 7240 |
-| T2 | `P1-1` … `P1-8` | 未验证（原版本即未通过） |
-| T1 | `P1-1` … `P1-8` | **待解决**，见下 |
+| T2 | `P1-1` … `P1-8` | 跑通，Makespan 1200 |
+| T1 | `P1-1` … `P1-8` | 跑通，Makespan 1800 |
 
 规则补齐后可放开为全量 `SLOT_IDS_ALL`。
 
-### 9.6 T1 待解决
+### 9.6 T1 运行结果
 
-T1 当前规划超时。已排除的因素：
-
-| 试验 | 结果 |
-|---|---|
-| 原版简化场景跑 T1 | 0.04 s 通过 |
-| temp 候选从 6 扩到 8 | 0.04 s 通过 |
-| temp 缩到 6、依赖恢复原版链式 | 超时 |
-| 资源裁到 36 个 | 超时 |
-
-根因疑为「工位兼任中转位」后，中转链与保障位重叠：`P1-6` 等 `P1-5`、
-`P1-5` 等 `P1-4`……4 架单元同时降落时层层等待。原版把中转位与保障位
-彻底分离，所以没有这个问题。
-
-**处理方式**：暂不解决，等资源规则补齐后一并处理。届时可考虑把中转位
-从保障位中独立出来，或在规则层按实际布局重新定义出位依赖。
+T1 当前可运行：4 架单元降落，转到工位，再经升降通道入库。
+此前超时的一个原因是 `ResourceDemand` 使用了不存在的资源种类（`牵引车`），
+而实际牵引资源种类是 `牵引设备`；修正后 T1 通过。
 
 ### 9.7 规则预留
 
-`WING_SPREAD_TABLE` 等规则表保留，但本轮**不启用**任何依赖判定。
-规则文档补充后再接入。
+进/出依赖、区域互斥、发车位、转场位、回收区、充电额度等规则已通过
+`rules/*.json` 接入；展翼判定表仍保留，待规则文档补齐后启用。

@@ -8,6 +8,7 @@
 * 工位 18 个：P1-1~P1-12（区域1）、P2-1~P2-3（区域2）、P3-1~P3-3（区域3）
 * 能源接口 A（油口）9 个，每个容量 1，按覆盖工位供给
 * 能源接口 B（充电口）8 个物理口，按电压拆成 270V / 115V 两档，容量取电缆根数
+* 每个物理充电口有一把 115V 互斥锁，用于 270V/115V 电压互斥
 * 发车位 C1~C3、回收区 LAND_1、升降通道 ELEV_1/ELEV_2
 * 牵引设备两池、缓冲库 20
 * 起飞准备区的 T1/T2/T3 三个机位按要求**不配置**
@@ -18,8 +19,11 @@
 
 from process_module.resource_process import ResourceModel, ResourceType
 import htn_planner.TIR_Pyhop as TIR_Pyhop
+import resource_rules
+from path_service import FixedPathService
 
 INF = float('inf')
+RULES = resource_rules.get_rules()
 
 
 def _reusable(resource_id, kind, capacity=1):
@@ -399,6 +403,23 @@ def build_state(task_type='T3'):
         }
         charge_piles.append(res)
 
+    # 115V 互斥锁：每个物理充电口一把，270V 占用时扣 1，115V 要求锁满
+    charge_locks = []
+    charge_lock_resources = {}
+    if RULES.voltage_exclusion_enabled():
+        for port_id in RULES.charge_quota_ports():
+            lock = _reusable(
+                '%s_115V_LOCK' % port_id,
+                '充电锁',
+                RULES.voltage_lock_capacity(),
+            )
+            lock.attributes = {
+                'role': 'charge_lock',
+                'physical_port': port_id,
+            }
+            charge_locks.append(lock)
+            charge_lock_resources[port_id] = lock
+
     # 牵引设备按类型池化
     tugs = []
     for tug_id, attrs in TUG_TYPES.items():
@@ -409,7 +430,7 @@ def build_state(task_type='T3'):
     hangar = _reusable('HANGAR', '缓冲库', HANGAR_CAPACITY)
     hangar.attributes = {'capacity': HANGAR_CAPACITY}
 
-    state.Resource_List = positions + fuel_ports + charge_piles + tugs + [hangar]
+    state.Resource_List = positions + fuel_ports + charge_piles + charge_locks + tugs + [hangar]
 
     state.slot_resources = {
         r.resource_id: r for r in state.Resource_List
@@ -420,6 +441,7 @@ def build_state(task_type='T3'):
         if r.resource_kind in ('工位', '机位', '升降梯', '回收区', '发车位', '转场位')
     }
     state.charge_pile_resources = {r.resource_id: r for r in charge_piles}
+    state.charge_lock_resources = charge_lock_resources
     state.fuel_port_resources = {r.resource_id: r for r in fuel_ports}
     state.tug_resources = {r.resource_id: r for r in tugs}
     state.hangar_resource = hangar
@@ -475,4 +497,10 @@ def build_state(task_type='T3'):
             state.position_resources[info['pos']].update_timeline(0, INF, 1)
 
     state.sorties = {}
+
+    # 路径层接口壳子：固定时长 + 简单可达判断。
+    # 后续替换成真实路径服务即可；路径预留由规划器持有。
+    state.path_service = FixedPathService()
+    state.path_reservations = {}
+    state.layout_version = 'deck_v1'
     return state

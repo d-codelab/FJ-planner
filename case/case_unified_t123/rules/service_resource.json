@@ -46,6 +46,12 @@
     },
     "_ports_comment": "physical_ports：把按电压拆分的实例归到同一个物理充电口，同组成员共用一份供电额度。额度总量取成员容量按 cost_per_cable 折算之和。"
   },
+  "voltage_exclusion": {
+    "enabled": true,
+    "_enabled_comment": "true 时同一物理充电口内 270V 与 115V 互斥：270V 预留 115V 锁，115V 必须等锁恢复满容量。",
+    "lock_capacity": 100,
+    "_lock_comment": "互斥锁容量取足够大的值，允许多个 270V 同时预留；115V 要求锁满容量才能接入。"
+  },
   "elevator": {
     "capacity": 1,
     "transfer_duration_s": 600,
