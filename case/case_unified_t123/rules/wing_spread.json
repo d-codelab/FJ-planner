@@ -1,0 +1,42 @@
+{
+  "_comment": "原地展翼规则。按邻位占用情况决定是否允许原地展翼，以及允许哪些型号。",
+  "schema_version": 1,
+  "rule_set": "wing_spread",
+  "description": "原地展翼的邻位判定表与偏好",
+
+  "prefer_in_place": true,
+  "_prefer_comment": "true 表示优先尝试原地展翼，不满足条件时才转为其他方式。",
+
+  "neighbors_pending": false,
+  "_pending_comment": "邻接关系标为「待确认」时置 true，此时跳过邻位判定，一律允许。",
+
+  "_table_comment": "table 按顺序匹配邻位占用情况，先匹配先命中。neighbors 描述邻位的占用状态：occupied_by 为空表示该邻位未被占用；aircraft_types 限定邻位上单元的型号；all_empty 为 true 表示所有邻位都空。",
+  "table": [
+    {
+      "name": "邻位有 A",
+      "neighbors": {
+        "any_occupied_by_types": ["A"]
+      },
+      "allowed_types": []
+    },
+    {
+      "name": "邻位有 B 且无 A",
+      "neighbors": {
+        "any_occupied_by_types": ["B"],
+        "none_occupied_by_types": ["A"]
+      },
+      "allowed_types": ["B"]
+    },
+    {
+      "name": "邻位均未占用（含无邻位）",
+      "neighbors": {
+        "all_empty": true
+      },
+      "allowed_types": ["A", "B"]
+    }
+  ],
+
+  "defaults": {
+    "allowed_types": []
+  }
+}

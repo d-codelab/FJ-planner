@@ -1,0 +1,25 @@
+{
+  "_comment": "回收区规则。控制使用间隔和与哪些位置干涉。",
+  "schema_version": 1,
+  "rule_set": "landing_area",
+  "description": "回收区的使用间隔与干涉位置",
+
+  "items": {
+    "LAND_1": {
+      "usage_interval_s": 60,
+      "interference_slots": [
+        "P3-1", "P3-2", "P3-3",
+        "H1", "H2", "H3", "H4"
+      ],
+      "occupancy_duration_s": 60
+    }
+  },
+
+  "_comment_duration": "occupancy_duration_s 是单次回收作业占用回收区的时长。",
+
+  "defaults": {
+    "usage_interval_s": 0,
+    "interference_slots": [],
+    "occupancy_duration_s": 60
+  }
+}

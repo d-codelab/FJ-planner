@@ -1,5 +1,10 @@
-"""T3 波次轮转领域：方法、操作符、谓词和实例化规则。"""
+"""T3 波次轮转领域：方法、操作符、谓词和实例化规则。
 
+资源规则从 rules/ 目录下的 JSON 读取（见 resource_rules.py），
+外部改 JSON 即可调整筛选条件，无需改代码。
+"""
+
+import os
 from dataclasses import dataclass
 
 from process_module.temporal_process import (
@@ -7,6 +12,10 @@ from process_module.temporal_process import (
     get_earliest_can_start_time,
 )
 import htn_planner.TIR_Pyhop as TIR_Pyhop
+import resource_rules
+
+
+RULES = resource_rules.get_rules()
 
 
 @dataclass(frozen=True)
@@ -19,6 +28,25 @@ class Var:
 # ---------------------------------------------------------------------------
 # 通用辅助
 # ---------------------------------------------------------------------------
+
+def active_slots(state):
+    """本任务可用的工位集合。
+
+    资源规则尚未配置完整时，全量工位会让候选数过多、搜索空间爆炸。
+    scenario 按任务给出 state.active_slot_ids，这里统一取用；
+    若未给出则退回全量 slot_ids。
+    """
+    ids = getattr(state, 'active_slot_ids', None)
+    if ids is None:
+        return tuple(state.slot_ids)
+    return tuple(ids)
+
+
+def active_temp_slots(state):
+    """本任务可用的中转位，限定在 active_slots 内。"""
+    active = set(active_slots(state))
+    return tuple(slot for slot in state.temp_slot_ids if slot in active)
+
 
 def earliest_resource_start(state, resource, st, duration=1, quantity=1):
     earliest = get_earliest_can_start_time(state.stn, st)
@@ -109,6 +137,89 @@ def p_charge_pile_power_ok(state, ac, pile):
     )
 
 
+# ---------------------------------------------------------------------------
+# 充电额度共享：同一物理充电口内的各电压电缆共用一份供电额度
+# ---------------------------------------------------------------------------
+
+def _quantity_at(timeline, moment):
+    """查询某时刻的可用量（右端点编码）。"""
+    from process_module.resource_process import get_quantity_at_time
+    return get_quantity_at_time(timeline, moment)
+
+
+def _cable_count(res):
+    """该实例的总电缆根数。
+
+    优先读属性里的 cable_count；时间轴只记当前可用量，一旦有事占用
+    就无法从中反推总容量，所以不能靠扫描时间轴获得。
+    """
+    valued = res.attributes.get('cable_count')
+    if valued is not None:
+        return float(valued)
+    # 兜底：从时间轴取最大值（仅在从未占用时正确）
+    return max((q for q, _ in res.quantity_timeline), default=0)
+
+
+def _voltage_of(res):
+    return (res.attributes.get('power_capability') or ('270V',))[0]
+
+
+def port_quota_total(state, port_id):
+    """物理口总额度：各成员根数按 cost_per_cable 折算后相加。
+
+    CHG_P6 = [CHG_6_270(4 根 x1), CHG_6_115(2 根 x2)] -> 4 + 4 = 8
+    """
+    total = 0.0
+    for pile_id in RULES.charge_quota_ports().get(port_id, ()):
+        res = state.charge_pile_resources.get(pile_id)
+        if res is None:
+            continue
+        total += _cable_count(res) * RULES.charge_quota_cost(_voltage_of(res))
+    return total
+
+
+def port_quota_used(state, port_id, moment):
+    """物理口在某一时刻已占用的额度。
+
+    时间轴记的是"当前可用量"，所以已占用 = 总根数 - 当前可用量。
+    注意每个实例要各自比较自己的总量，不能拿总和去减，
+    否则多次占用时会把不同实例的空闲量混在一起。
+    """
+    used = 0.0
+    for pile_id in RULES.charge_quota_ports().get(port_id, ()):
+        res = state.charge_pile_resources.get(pile_id)
+        if res is None:
+            continue
+        cost = RULES.charge_quota_cost(_voltage_of(res))
+        total_cables = _cable_count(res)
+        available = _quantity_at(res.quantity_timeline, moment)
+        used += (total_cables - available) * cost
+    return used
+
+
+def p_charge_quota_ok(state, ac, pile, moment=None):
+    """共享额度校验：该物理口剩余额度是否够本机接入。
+
+    规则来自 rules/service_resource.json 的 charge_quota。
+    未启用、或该口未登记分组时直接放行。
+    """
+    if not RULES.charge_quota_enabled():
+        return True
+    port = RULES.charge_port_of(pile)
+    if port is None:
+        return True
+
+    total = port_quota_total(state, port)
+    if total <= 0:
+        return False
+    if moment is None:
+        moment = get_earliest_can_start_time(state.stn, 'RT')
+        if moment == float('inf'):
+            return False
+    need = RULES.charge_quota_cost(state.aircraft[ac]['power'])
+    return (port_quota_used(state, port, moment) + need) <= total
+
+
 def p_slot_power_ok(state, ac, slot):
     resource = state.slot_resources.get(slot)
     if resource is None:
@@ -166,19 +277,26 @@ def p_slot_fuel_port(state, slot, port):
 def p_one_stop_available(state, ac):
     return any(
         p_slot_one_stop(state, slot) and p_slot_support_ok(state, ac, slot)
-        for slot in state.slot_ids
+        for slot in active_slots(state)
     )
 
 
+def neighbor_types(state, slot):
+    """收集邻位上已停放单元的型号，用于展翼判定。"""
+    types = set()
+    for neighbor in RULES.wing_neighbors(slot):
+        other = state.slot_owner.get(neighbor)
+        if other is not None:
+            types.add(state.aircraft[other]['type'])
+    return types
+
+
 def p_wing_clear_here(state, ac):
+    """能否原地展翼。规则来自 rules/wing_spread.json。"""
     slot = state.aircraft[ac]['pos']
     ac_type = state.aircraft[ac]['type']
-    for neighbor in state.slot_neighbors.get(slot, ()):
-        other = state.slot_owner.get(neighbor)
-        other_type = state.aircraft[other]['type'] if other is not None else None
-        if not state.wing_spread_table.get((ac_type, other_type), False):
-            return False
-    return True
+    allowed = RULES.wing_allowed_types(neighbor_types(state, slot))
+    return ac_type in allowed
 
 
 # ---------------------------------------------------------------------------
@@ -189,21 +307,21 @@ def one_stop_slot(state, task, spec):
     ac = spec['args']['aircraft']
     st = task.get('StartTime')
     candidates = [
-        slot for slot in state.slot_ids
+        slot for slot in active_slots(state)
         if p_slot_one_stop(state, slot)
         and p_slot_support_ok(state, ac, slot)
     ]
-    return tuple(sorted(candidates, key=lambda slot: resource_rank(
-        state, state.slot_resources[slot], st, float('inf')
+    return tuple(sorted(candidates, key=lambda slot: (
+        resource_rank(state, state.slot_resources[slot], st, float('inf')),
     )))
 
 
 def temp_slot(state, task, spec):
     st = task.get('StartTime')
     return tuple(sorted(
-        state.temp_slot_ids,
-        key=lambda slot: resource_rank(
-            state, state.slot_resources[slot], st, float('inf')
+        active_temp_slots(state),
+        key=lambda slot: (
+            resource_rank(state, state.slot_resources[slot], st, float('inf')),
         ),
     ))
 
@@ -212,7 +330,7 @@ def support_slot_for_tow(state, task, spec):
     ac = spec['args']['aircraft']
     st = task.get('StartTime')
     candidates = [
-        slot for slot in state.slot_ids
+        slot for slot in active_slots(state)
         if p_slot_capability_ok(state, ac, slot)
     ]
     return tuple(sorted(candidates, key=lambda slot: (
@@ -222,6 +340,10 @@ def support_slot_for_tow(state, task, spec):
 
 
 def charge_pile_for_slot(state, task, spec):
+    """充电口候选：电压匹配 + 覆盖关系 + 共享额度够。
+
+    额度不足的口直接筛掉，避免规划器反复尝试接不上的口。
+    """
     ac = spec['args']['aircraft']
     slot = state.aircraft[ac]['pos']
     slot_res = state.slot_resources.get(slot)
@@ -232,6 +354,7 @@ def charge_pile_for_slot(state, task, spec):
         pile for pile in slot_res.attributes.get('charge_piles', ())
         if p_charge_pile_power_ok(state, ac, pile)
         and slot in state.charge_pile_resources[pile].attributes.get('covered_slots', ())
+        and p_charge_quota_ok(state, ac, pile)
     ]
     candidates.sort(key=lambda pile: resource_rank(
         state, state.charge_pile_resources[pile], st, duration=float('inf')
@@ -256,24 +379,76 @@ def fuel_port_for_slot(state, task, spec):
     return tuple(candidates)
 
 
+def p_catapult_clear(state, catapult_id):
+    """干涉位置被占用时发车位不可用。规则来自 rules/catapult.json。"""
+    for slot in RULES.catapult_interference(catapult_id):
+        if state.slot_owner.get(slot) is not None:
+            return False
+    return True
+
+
+def p_landing_area_clear(state, area_id):
+    """干涉位置被占用时回收区不可用。规则来自 rules/landing_area.json。"""
+    for slot in RULES.landing_interference(area_id):
+        if state.slot_owner.get(slot) is not None:
+            return False
+    return True
+
+
+def p_transfer_slot_ok(state, slot, ac):
+    """转场位筛选：型号适配 + 干涉位置未被占用。规则来自 rules/transfer_slot.json。"""
+    if not RULES.transfer_compatible(slot, state.aircraft[ac]['type']):
+        return False
+    for other in RULES.transfer_interference(slot):
+        if state.slot_owner.get(other) is not None:
+            return False
+    return True
+
+
+def _catapult_use_index(state, catapult_id):
+    """该发车位已被使用的次数，用于取偏好序列中的位置。"""
+    return int(getattr(state, 'catapult_use_count', {}).get(catapult_id, 0))
+
+
 def free_catapult(state, task, spec):
+    """发车位候选：先按规则做初步筛选，再按偏好顺序和时间排序。
+
+    筛选顺序：
+    1. 干涉位置被占用的直接排除；
+    2. 偏好序列给出的首选位排到最前；
+    3. 其余按最早可用时间、再按 id 排序。
+    """
     st = task.get('StartTime')
-    return tuple(sorted(
-        state.catapult_ids,
-        key=lambda cid: resource_rank(
-            state, state.position_resources[cid], st, float('inf')
-        ),
-    ))
+    usable = [
+        cid for cid in state.catapult_ids
+        if p_catapult_clear(state, cid)
+    ]
+    if not usable:
+        return ()
+
+    preferred = set()
+    for cid in usable:
+        target = RULES.catapult_preference(cid, _catapult_use_index(state, cid))
+        if target is not None:
+            preferred.add(target)
+
+    def key(cid):
+        rank = resource_rank(state, state.position_resources[cid], st, float('inf'))
+        return (0 if cid in preferred else 1, rank)
+
+    return tuple(sorted(usable, key=key))
 
 
 def free_landing_area(state, task, spec):
     st = task.get('StartTime')
-    return tuple(sorted(
-        state.landing_area_ids,
-        key=lambda area: resource_rank(
-            state, state.position_resources[area], st, float('inf')
-        ),
+    usable = [
+        area for area in state.landing_area_ids
+        if p_landing_area_clear(state, area)
+    ]
+    usable.sort(key=lambda area: resource_rank(
+        state, state.position_resources[area], st, float('inf')
     ))
+    return tuple(usable)
 
 
 # ---------------------------------------------------------------------------
@@ -594,7 +769,7 @@ def M_TransferAfterLanding(state, ac, st=None, et=None, count=0, res=None):
             'Parameters': [ac, support_var],
             'StartTime': tow_st,
             'EndTime': et,
-            'ResourceDemand': {'牵引车': 1},
+            'ResourceDemand': {'牵引设备': 1},
             'Instantiation': (
                 {
                     'param_index': 1,
@@ -653,6 +828,9 @@ def SetPower(state, ac, mode, pile=None, st=None, et=None, resource=None):
         start = earliest_resource_start(state, pile_res, st, duration=float("inf"))
         if start is None:
             return False, [], 0
+        # 共享额度校验：同一物理口内的电压电缆共用一份供电额度
+        if not p_charge_quota_ok(state, ac, pile, start):
+            return False, [], 0
         pile_res.update_timeline(start, float('inf'), 1)
         state.aircraft[ac]['powered'] = True
         state.aircraft[ac]['charge_pile'] = pile
@@ -709,7 +887,10 @@ def Land(state, ac, area, st=None, et=None, resource=None):
     area_res = state.position_resources.get(area)
     if area_res is None:
         return False, [], 0
-    duration = 60
+    # 干涉判断与占用时长来自 rules/landing_area.json
+    if not p_landing_area_clear(state, area):
+        return False, [], 0
+    duration = RULES.landing_duration(area)
     start = earliest_resource_start(state, area_res, st, duration=float("inf"))
     if start is None:
         return False, [], 0
@@ -750,11 +931,11 @@ def TowTransfer(state, ac, to, st=None, et=None, resource=None):
     if state.aircraft[ac]['charge_pile'] is not None:
         return False, [], 0
 
-    # 目标位是不是起飞准备位决定这次转移是否占用架次
-    is_takeoff = p_takeoff_slot(state, to)
+    # 目标是转运目标机位（区域 2/3）时，这次转移算一个架次
+    is_takeoff = p_transfer_target(state, to)
 
     if is_takeoff:
-        # T2 起飞调运：检查飞机可出、型号匹配、已保障
+        # T2 起飞调运：检查可出、型号匹配、已保障
         if p_assigned(state, ac):
             return False, [], 0
         if not p_can_exit(state, ac):
@@ -802,8 +983,18 @@ def Takeoff(state, ac, st=None, et=None, resource=None):
     start = get_earliest_can_start_time(state.stn, st)
     if start == float('inf'):
         return False, [], 0
+
+    # 冷却与间隔：规则来自 rules/catapult.json
+    # SelfTransfer 已经把发车位占为"飞机停在这里"，这里先归还这一份，
+    # 再单独登记冷却占用，两者不能重叠，否则同一段会被扣两次。
+    cooldown = max(RULES.catapult_cooldown(catapult), 0)
+    separation = max(RULES.catapult_separation(catapult), 0)
+    hold = duration + max(cooldown, separation)
+
     end = start + duration
-    res.update_timeline(end, float('inf'), -1)
+    res.update_timeline(start, float('inf'), -1)     # 归还飞机占位
+    res.update_timeline(start, start + hold, 1)      # 登记冷却占用
+
     state.slot_owner[catapult] = None
     state.aircraft[ac]['pos'] = 'AIR'
     state.aircraft[ac]['fueled'] = False
@@ -811,6 +1002,13 @@ def Takeoff(state, ac, st=None, et=None, resource=None):
     state.aircraft[ac]['ins_aligned'] = False
     state.aircraft[ac]['powered'] = False
     state.aircraft[ac]['charge_pile'] = None
+
+    counts = getattr(state, 'catapult_use_count', None)
+    if counts is None:
+        counts = {}
+        state.catapult_use_count = counts
+    counts[catapult] = int(counts.get(catapult, 0)) + 1
+
     return state, pin_start_end(st, et, start, duration), duration
 
 
@@ -823,38 +1021,88 @@ def p_aircraft_inbound(state, ac):
 
 
 def p_slot_entry_ok(state, slot):
-    deps = state.slot_entry_deps.get(slot, ())
+    """进依赖：前置工位必须已被占用。规则来自 rules/slot_dependencies.json。"""
+    deps = RULES.entry_deps(slot)
     return all(state.slot_owner.get(dep) is not None for dep in deps)
 
 
 def p_slot_exit_ok(state, slot):
-    deps = state.slot_exit_deps.get(slot, ())
+    """出依赖：前置工位必须全部空闲。规则来自 rules/slot_dependencies.json。"""
+    deps = RULES.exit_deps(slot)
     return all(state.slot_owner.get(dep) is None for dep in deps)
 
 
 def p_slot_mutex_ok(state, slot):
-    for left, right in state.slot_mutex_pairs:
-        if slot == left and state.slot_owner.get(right) is not None:
-            return False
-        if slot == right and state.slot_owner.get(left) is not None:
+    """区域互斥：互斥工位任一被占用，本工位即不可用。"""
+    for partner in RULES.mutex_partners(slot):
+        if state.slot_owner.get(partner) is not None:
             return False
     return True
 
 
-def p_slot_layout_ok(state, slot):
+def p_slot_is_temp(state, slot):
+    """是否为临时停机位。
+
+    以工位属性 temp 为准：True 表示可承接中转停放，False 表示不可以。
+    起飞准备位（role == 'target'）不属于临时位。
+    """
+    resource = state.position_resources.get(slot)
+    if resource is None:
+        return False
+    if resource.attributes.get('role') == 'target':
+        return False
+    return bool(resource.attributes.get('temp', False))
+
+
+def p_slot_deps_ok(state, slot):
+    """只校验依赖与互斥，不限制机位类型。
+
+    进依赖 / 出依赖 / 区域互斥都来自 rules/slot_dependencies.json。
+    供转运目标等非临时机位复用。
+    """
     return (
-        p_slot_role(state, slot, 'temp')
-        and p_slot_entry_ok(state, slot)
+        p_slot_entry_ok(state, slot)
         and p_slot_exit_ok(state, slot)
         and p_slot_mutex_ok(state, slot)
     )
 
 
-def temp_slot_candidates(state, task, spec):
+def p_slot_layout_ok(state, slot):
+    """临时停机位的完整校验：必须是临时位，且依赖与互斥都满足。"""
+    return p_slot_is_temp(state, slot) and p_slot_deps_ok(state, slot)
+
+
+def temp_slot_inner_first(state, task, spec):
+    """临时停机位候选：按规则初筛后，按最早可用时间排序。
+
+    筛掉的候选：
+    - 进依赖不满足（前置工位还没被占用）
+    - 出依赖不满足（前置工位还被占着）
+    - 区域互斥冲突
+    - 不是临时停机位
+
+    机位 depth 已移除，不再按深度排序；次序只由依赖、容量与最早可用时间决定。
+    """
     candidates = [
-        slot for slot in state.temp_slot_ids
+        slot for slot in active_temp_slots(state)
         if p_slot_layout_ok(state, slot)
     ]
+    st = task.get('StartTime')
+    candidates.sort(key=lambda slot: resource_rank(
+        state, state.slot_resources[slot], st, float('inf')
+    ))
+    return tuple(candidates)
+
+
+def transfer_slot_for_unit(state, task, spec):
+    """转场位候选：按型号适配与干涉规则初筛。"""
+    ac = spec['args']['aircraft']
+    st = task.get('StartTime')
+    ids = getattr(state, 'transfer_slot_ids', ())
+    candidates = [s for s in ids if p_transfer_slot_ok(state, s, ac)]
+    candidates.sort(key=lambda s: resource_rank(
+        state, state.position_resources[s], st, float('inf')
+    ))
     return tuple(candidates)
 
 
@@ -1001,7 +1249,7 @@ def M_AircraftRecovery(state, ac, st=None, et=None, count=0, res=None):
                     'param_index': 1,
                     'variable': slot_var,
                     'kind': 'slot',
-                    'rule': 'temp_slot_candidates',
+                    'rule': 'temp_slot_inner_first',
                 },
             ),
         },
@@ -1036,7 +1284,7 @@ def M_InboundColumn(state, wave, st=None, et=None, count=0, res=None):
             'Parameters': [ac, to_var],
             'StartTime': tow_st,
             'EndTime': tow_et,
-            'ResourceDemand': {'牵引车': 1},
+            'ResourceDemand': {'牵引设备': 1},
             'Instantiation': (
                 {
                     'param_index': 1,
@@ -1097,8 +1345,9 @@ def p_not_assigned(state, ac):
 
 
 def p_can_exit(state, ac):
+    """出位判断：读规则的出依赖，本单元当前位置之外的前置位必须空闲。"""
     slot = state.aircraft[ac]['pos']
-    deps = state.slot_exit_deps.get(slot, ())
+    deps = RULES.exit_deps(slot)
     return all(state.slot_owner.get(dep) is None for dep in deps)
 
 
@@ -1107,40 +1356,44 @@ def p_outermost(state, ac):
 
 
 def p_takeoff_slot(state, slot):
-    # 含义：目标位置是起飞准备位（role == 'target'）
+    """是否为临时停机位（T2 的出位起点）。
+
+    原来 T01~T06 的本质就是临时停机位，本版统一收敛到 P1-5~P1-12。
+    注意：这是出位的起点，不是转运的落点，落点见 p_transfer_target。
+    """
+    return p_slot_is_temp(state, slot)
+
+
+def p_transfer_target(state, slot):
+    """是否为 T2 的转运目标机位。
+
+    转运任务是把单元从临时停机位转到"能提供保障的非临时机位"。
+    所以判定只看两条，不限定区域：
+    - 不是临时停机位（temp == False），保证转出后临时位真正腾空
+    - 具备保障能力（services 非空），落地后能做后续保障
+
+    区域 1 的保障位 P1-1~P1-4、区域 2 的 P2-1~P2-3、区域 3 的 P3-1~P3-3
+    全部参与候选，不人为收窄搜索范围。
+    """
     resource = state.slot_resources.get(slot)
-    return (
-        resource is not None
-        and resource.attributes.get('role') == 'target'
-    )
-
-
-def p_target_slot_type(state, slot, aircraft_type):
-    return state.takeoff_slot_type.get(slot) == aircraft_type
-
-
-def p_takeoff_order(state, slot):
-    return state.takeoff_order[slot]
+    if resource is None:
+        return False
+    if resource.attributes.get('temp'):
+        return False
+    return bool(resource.attributes.get('services'))
 
 
 def p_type_match(state, ac, to):
-    return state.takeoff_slot_type.get(to) == state.aircraft[ac]['type']
+    """目标位是否接受本机型。
 
-
-def p_slots_feasible(state, takeoff_type_sequence):
-    from collections import Counter
-    need = Counter(takeoff_type_sequence)
-    free = Counter()
-    for slot in state.takeoff_slot_sequence:
-        if not p_slot_free(state, slot):
-            continue
-        aircraft_type = state.takeoff_slot_type.get(slot)
-        if aircraft_type is not None:
-            free[aircraft_type] += 1
-    return all(free[t] >= n for t, n in need.items())
+    转运目标机位不限机型，一律接受。
+    保留该谓词是为了 TowTransfer 的校验链保持完整。
+    """
+    return p_transfer_target(state, to)
 
 
 def p_demand_feasible(state, takeoff_type_sequence):
+    """未分配单元的型号是否够用。"""
     from collections import Counter
     need = Counter(takeoff_type_sequence)
     have = Counter(
@@ -1150,8 +1403,13 @@ def p_demand_feasible(state, takeoff_type_sequence):
     return all(have[t] >= n for t, n in need.items())
 
 
-def p_slot_count_ok(state, demand_count):
-    return len(state.takeoff_slot_sequence) >= demand_count
+def p_temp_capacity_ok(state, needed_count):
+    """临时停机位是否放得下这些架次。
+
+    每个架次要占一个临时位，所以临时位总数必须 >= 架次数。
+    已经停在临时位上的单元也会占位，但它们正是要出位的对象，不额外扣除。
+    """
+    return len(state.temp_slot_ids) >= needed_count
 
 
 def outermost_aircraft(state, task, spec):
@@ -1162,62 +1420,6 @@ def outermost_aircraft(state, task, spec):
         and not p_assigned(state, ac)
         and p_outermost(state, ac)
     )
-
-
-def target_slot(state, task, spec):
-    aircraft_type = spec['args']['type']
-    slots = [
-        slot for slot in state.takeoff_slot_sequence
-        if p_target_slot_type(state, slot, aircraft_type)
-    ]
-    return tuple(sorted(slots, key=lambda slot: p_takeoff_order(state, slot)))
-
-
-def M_TakeoffPreparation(state, takeoff_type_sequence,
-                         st=None, et=None, count=0, res=None):
-    if not p_demand_feasible(state, takeoff_type_sequence):
-        return False, []
-    if not p_slot_count_ok(state, len(takeoff_type_sequence)):
-        return False, []
-    if not p_slots_feasible(state, takeoff_type_sequence):
-        return False, []
-
-    subtasks = []
-    constraints = []
-
-    for i, aircraft_type in enumerate(takeoff_type_sequence):
-        ac_var = Var('ac_%d' % i, (), 'aircraft')
-        to_var = Var('to_%d' % i, (), 'slot')
-        tow_st = 'tow_st_%d_%d' % (i, count)
-        tow_et = 'tow_et_%d_%d' % (i, count)
-
-        subtasks.append({
-            'TaskName': 'TowTransfer',
-            'Parameters': [ac_var, to_var],
-            'StartTime': tow_st,
-            'EndTime': tow_et,
-            'ResourceDemand': {'Tug': 1},
-            'Instantiation': (
-                {
-                    'param_index': 0,
-                    'variable': ac_var,
-                    'kind': 'aircraft',
-                    'rule': 'outermost_aircraft',
-                    'args': {'type': aircraft_type},
-                },
-                {
-                    'param_index': 1,
-                    'variable': to_var,
-                    'kind': 'slot',
-                    'rule': 'target_slot',
-                    'args': {'type': aircraft_type},
-                },
-            ),
-        })
-        constraints.append(TemporalConstraint(tow_st, st, 0))
-        constraints.append(TemporalConstraint(tow_et, et, 0))
-
-    return subtasks, constraints
 
 
 # ---------------------------------------------------------------------------
@@ -1245,23 +1447,62 @@ def p_sideline_free(state, slot):
 
 
 def available_aircraft(state):
-    # 含义：还在临时位、未分配、且当前可出位的飞机
+    """当前可出位、且尚未分配架次的单元。
+
+    本版不设起飞准备位，出位不限于临时停机位：
+    停在任一机位上的单元，只要满足出依赖、未被分配，都可以参与出位。
+    出位顺序本身由 rules/slot_dependencies.json 的依赖规则约束。
+    """
     return [
         ac for ac in state.aircraft
         if p_can_exit(state, ac)
         and not p_assigned(state, ac)
-        and state.aircraft[ac]['pos'] in state.temp_slot_ids
     ]
 
 
 def takeoff_slot_for_type(state, task, spec):
-    # 含义：型号匹配的起飞目标位候选
-    aircraft_type = spec['args']['type']
+    """T2 转运目标候选：能提供保障的非临时机位。
+
+    候选覆盖全部非临时机位（P1-1~P1-4、P2-1~P2-3、P3-1~P3-3），
+    不按区域收窄。排序体现偏好：
+
+    1. 一站式保障位优先（one_stop=True，P1-1~P1-4 具备四项保障能力）；
+    2. 再按机型可保障性：本站若能满足该单元的供电电压则优先；
+    3. 最后按深度升序（同层内编号小的优先）。
+
+    依赖与互斥仍由 rules/slot_dependencies.json 约束，
+    已占用或依赖不满足的位直接排除。
+    """
+    # 该架次所属机型的用电电压，取场景里的实际配置，避免型号映射写死在代码
+    need_power = None
+    if spec.get('args', {}).get('type') is not None:
+        want = spec['args']['type']
+        for info in state.aircraft.values():
+            if info['type'] == want:
+                need_power = info['power']
+                break
+
+    def key(slot):
+        attrs = state.slot_resources[slot].attributes
+        one_stop = 0 if attrs.get('one_stop') else 1
+        power_ok = 0 if _slot_power_ok(attrs, need_power) else 1
+        return (one_stop, power_ok, slot)
+
     slots = [
-        slot for slot in state.takeoff_slot_sequence
-        if p_target_slot_type(state, slot, aircraft_type)
+        slot for slot in state.slot_ids
+        if p_transfer_target(state, slot)
+        and p_slot_deps_ok(state, slot)
+        and p_slot_free(state, slot)
     ]
-    return tuple(sorted(slots, key=lambda slot: p_takeoff_order(state, slot)))
+    return tuple(sorted(slots, key=key))
+
+
+def _slot_power_ok(attrs, voltage):
+    """该机位能否提供指定电压的供电。voltage 为 None 时不作限制。"""
+    if voltage is None:
+        return True
+    services = attrs.get('services') or ()
+    return ('power_270' if voltage == '270V' else 'power_115') in services
 
 
 def sideline_slot(state, task, spec):
@@ -1274,17 +1515,18 @@ def sideline_slot(state, task, spec):
 
 def M_TakeoffPreparationRecursive(state, type_sequence,
                                    st=None, et=None, count=0, res=None):
-    if len(state.takeoff_slot_sequence) < len(type_sequence):
-        return False, []
+    """T2 起飞准备入口。
+
+    本版不单设起飞准备位，转移目标就是临时停机位（temp == True）。
+    因此只校验两件事：
+    - 需求侧：未分配的单元够不够型号（p_demand_feasible）
+    - 供给侧：临时停机位的容量够不够放下这些架次（p_temp_capacity_ok）
+    具体每个架次落到哪个位，由 takeoff_slot_for_type 按依赖规则逐个实例化。
+    """
     if not p_demand_feasible(state, type_sequence):
         return False, []
-    if not p_slots_feasible(state, type_sequence):
+    if not p_temp_capacity_ok(state, len(type_sequence) + 2):
         return False, []
-
-    for i, aircraft_type in enumerate(type_sequence):
-        slot = state.takeoff_slot_sequence[i]
-        if not p_target_slot_type(state, slot, aircraft_type):
-            return False, []
 
     return [{
         'TaskName': 'ProcessAvailable',
@@ -1345,7 +1587,7 @@ def M_ProcessAvailable(state, type_sequence, index,
             'Parameters': [ac, to_var],
             'StartTime': move_st,
             'EndTime': move_et,
-            'ResourceDemand': {'牵引车': 1},
+            'ResourceDemand': {'牵引设备': 1},
             'Instantiation': (
                 {
                     'param_index': 1,
@@ -1371,6 +1613,7 @@ def M_ProcessAvailable(state, type_sequence, index,
         TemporalConstraint(st, move_st, 0),
     ]
     return subtasks, constraints
+
 
 
 # ---------------------------------------------------------------------------
@@ -1405,10 +1648,10 @@ TIR_Pyhop.declare_instantiation_rules(
     fuel_port_for_slot=fuel_port_for_slot,
     free_catapult=free_catapult,
     free_landing_area=free_landing_area,
-    temp_slot_candidates=temp_slot_candidates,
+    temp_slot_inner_first=temp_slot_inner_first,
+    transfer_slot_for_unit=transfer_slot_for_unit,
     free_elevator=free_elevator,
-    outermost_aircraft=outermost_aircraft,
-    target_slot=target_slot,
     takeoff_slot_for_type=takeoff_slot_for_type,
     sideline_slot=sideline_slot,
+    outermost_aircraft=outermost_aircraft,
 )

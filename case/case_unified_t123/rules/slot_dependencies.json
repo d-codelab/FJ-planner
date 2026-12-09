@@ -1,0 +1,89 @@
+{
+  "_comment": "工位进出依赖与区域互斥。改这个文件即可调整工位的进出顺序，无需改代码。",
+  "schema_version": 1,
+  "rule_set": "slot_dependencies",
+  "description": "每个工位的可用/占用状态、进出依赖、离开顺序组和区域互斥关系",
+
+  "zones": {
+    "P3": {
+      "label": "区域3",
+      "_comment": "出依赖含义：离开该工位前，前置工位必须全部空闲。进依赖含义：进入该工位前，前置工位必须已被占用（先进后进）。",
+      "wing_neighbors": [
+        ["P3-1", "P3-2"],
+        ["P3-2", "P3-3"]
+      ],
+      "entry_dependencies": {},
+      "exit_dependencies": {
+        "P3-1": [],
+        "P3-2": ["P3-1"],
+        "P3-3": ["P3-1", "P3-2"]
+      },
+      "exit_order_groups": [
+        ["P3-1", "P3-2", "P3-3"]
+      ],
+      "mutex_pairs": []
+    },
+
+    "P2": {
+      "label": "区域2",
+      "wing_neighbors": [
+        ["P2-1", "P2-2"],
+        ["P2-2", "P2-3"]
+      ],
+      "entry_dependencies": {},
+      "exit_dependencies": {
+        "P2-1": [],
+        "P2-2": ["P2-1"],
+        "P2-3": ["P2-1", "P2-2"]
+      },
+      "exit_order_groups": [
+        ["P2-1", "P2-2", "P2-3"]
+      ],
+      "mutex_pairs": []
+    },
+
+    "P1": {
+      "label": "区域1",
+      "wing_neighbors": [
+        ["P1-1", "P1-2"],
+        ["P1-2", "P1-3"],
+        ["P1-3", "P1-4"]
+      ],
+      "_entry_comment": "P1-5 先进，P1-6 才能进，依次到 P1-10。表达为：进入 P1-6 需 P1-5 已占用，以此类推。",
+      "entry_dependencies": {
+        "P1-6": ["P1-5"],
+        "P1-7": ["P1-6"],
+        "P1-8": ["P1-7"],
+        "P1-9": ["P1-8"],
+        "P1-10": ["P1-9"]
+      },
+      "exit_dependencies": {
+        "P1-5": ["P1-6", "P1-7"],
+        "P1-6": ["P1-8"],
+        "P1-7": ["P1-8"],
+        "P1-8": ["P1-9", "P1-10"],
+        "P1-9": [],
+        "P1-10": []
+      },
+      "_exit_order_comment": "同一组内各工位分别校验自己的出依赖，组内顺序即优先离开顺序。",
+      "exit_order_groups": [
+        ["P1-10", "P1-9"],
+        ["P1-8"],
+        ["P1-7", "P1-6"],
+        ["P1-5"]
+      ],
+      "_mutex_comment": "互斥对：一个被占用时另一个也视为被占用。",
+      "mutex_pairs": [
+        ["P1-3", "P1-11"],
+        ["P1-4", "P1-12"]
+      ]
+    }
+  },
+
+  "defaults": {
+    "_comment": "未在上方 zones 中显式配置的工位，使用这些默认值。",
+    "exit_dependencies": {},
+    "entry_dependencies": {},
+    "mutex_pairs": []
+  }
+}

@@ -1,6 +1,7 @@
 """统一起动文件。
 
-场景输入来自 scenario.py，任务输入来自 task_input.py。
+场景输入来自 scenario.py，任务输入来自 task_input.py，
+任务相关的初始状态由 state_input.py 落到 state 上。
 通过 TASK_TYPE 选择 T1/T2/T3 的顶层任务。
 """
 

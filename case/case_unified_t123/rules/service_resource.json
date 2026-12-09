@@ -1,0 +1,56 @@
+{
+  "_comment": "保障服务资源规则：充电口额度共享、升降通道转运时长。",
+  "schema_version": 1,
+  "rule_set": "service_resource",
+  "description": "充电口供电额度共享与升降通道转运规则",
+  "charge_quota": {
+    "enabled": true,
+    "_enabled_comment": "true 时启用共享额度校验：同一物理充电口内的各电压电缆共用一份额度，按 cost_per_cable 折算。",
+    "quota_unit": "270V",
+    "cost_per_cable": {
+      "270V": 1,
+      "115V": 2
+    },
+    "_cost_comment": "一根 115V 电缆占两份 270V 额度。",
+    "share_within": "physical_port",
+    "_share_comment": "共享范围：physical_port 表示同一物理充电口内的各电压实例共用一份额度。",
+    "physical_ports": {
+      "CHG_P1": [
+        "CHG_1_270",
+        "CHG_1_115"
+      ],
+      "CHG_P2": [
+        "CHG_2"
+      ],
+      "CHG_P3": [
+        "CHG_3"
+      ],
+      "CHG_P4": [
+        "CHG_4_270",
+        "CHG_4_115"
+      ],
+      "CHG_P5": [
+        "CHG_5"
+      ],
+      "CHG_P6": [
+        "CHG_6_270",
+        "CHG_6_115"
+      ],
+      "CHG_P7": [
+        "CHG_7"
+      ],
+      "CHG_P8": [
+        "CHG_8_270",
+        "CHG_8_115"
+      ]
+    },
+    "_ports_comment": "physical_ports：把按电压拆分的实例归到同一个物理充电口，同组成员共用一份供电额度。额度总量取成员容量按 cost_per_cable 折算之和。"
+  },
+  "elevator": {
+    "capacity": 1,
+    "transfer_duration_s": 600,
+    "_duration_comment": "单次转运时长，占用满 600s 后才释放。",
+    "can_receive_unit": true
+  },
+  "defaults": {}
+}

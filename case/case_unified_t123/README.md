@@ -395,3 +395,48 @@ T2 规划结果为 8 个 `TowTransfer`：
 
 机位 `depth` 属性和 `state.slot_depth` 已删除。  
 机位候选现在只依赖干涉关系、容量和能力，不再按深度排序。
+
+---
+
+### 本分支额外改动：资源规则外置
+
+> 以下内容为本地合并分支新增，远端 `feature/unified-t2-recursive` 没有。
+
+资源规则不写在代码里，全部由 `rules/*.json` 提供，`resource_rules.py` 加载：
+
+| 文件 | 管什么 |
+|---|---|
+| `rules/slot_dependencies.json` | 工位进/出依赖、离开顺序组、区域互斥、展翼邻接 |
+| `rules/catapult.json` | 发车位干涉位置、冷却、间隔、偏好序列 |
+| `rules/transfer_slot.json` | 转场位适配类型、干涉位置 |
+| `rules/landing_area.json` | 回收区使用间隔、干涉位置、占用时长 |
+| `rules/wing_spread.json` | 原地展翼判定表 |
+| `rules/service_resource.json` | 充电额度共享、升降通道转运 |
+
+改 JSON 即生效，详见 `rules/README.md`。
+
+新增文件：
+
+| 文件 | 作用 |
+|---|---|
+| `resource_rules.py` | 规则加载、结构校验、只读查询接口 |
+| `rules/` | 规则配置目录 |
+
+### 本分支额外改动：机位 temp 标签
+
+每个机位带 `temp` 属性，表示是否为临时停机位：
+
+| 机位 | temp | 说明 |
+|---|---|---|
+| `P1-1`~`P1-4` | `false` | 一站式保障位 |
+| `P1-5`~`P1-12` | **`true`** | 临时停机位 |
+| `P2-1`~`P2-3` | `false` | 区域 2 |
+| `P3-1`~`P3-3` | `false` | 区域 3 |
+
+### 本分支额外改动：不设独立起飞准备位
+
+`TAKEOFF_SLOT_SEQUENCE` 为空。T2 的转运目标是**能提供保障的非临时机位**
+（`P1-1`~`P1-4`、`P2-1`~`P2-3`、`P3-1`~`P3-3`），按一站式保障位优先、
+供电适配次之排序。单元从临时位转出后临时位腾空，出依赖链自然流转。
+
+完整改动记录见 `README_UPDATE.md`。

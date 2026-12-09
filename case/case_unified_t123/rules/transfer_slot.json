@@ -1,0 +1,43 @@
+{
+  "_comment": "转场位（直升机位）规则。适配类型决定哪类单元可以停放，干涉位置决定与谁互斥。",
+  "schema_version": 1,
+  "rule_set": "transfer_slot",
+  "description": "转场位的适配类型与干涉位置",
+
+  "interference_is_mutual": true,
+  "_mutual_comment": "true 表示干涉是双向的：一方被占用时另一方也不可用。",
+
+  "items": {
+    "H1": {
+      "compatible_types": ["small"],
+      "interference_slots": ["P3-3"]
+    },
+    "H2": {
+      "compatible_types": ["small", "large"],
+      "interference_slots": ["P3-2", "P3-3"]
+    },
+    "H3": {
+      "compatible_types": ["large"],
+      "interference_slots": ["P3-1", "C3"]
+    },
+    "H4": {
+      "compatible_types": ["large"],
+      "interference_slots": ["C3"]
+    },
+    "H5": {
+      "compatible_types": ["small"],
+      "interference_slots": ["C3"]
+    }
+  },
+
+  "_type_mapping_comment": "文档中的「小/大」映射到单元型号：小=small，大=large。型号到尺寸的对照见 unit_size_map。",
+  "unit_size_map": {
+    "A": "large",
+    "B": "small"
+  },
+
+  "defaults": {
+    "compatible_types": ["small", "large"],
+    "interference_slots": []
+  }
+}

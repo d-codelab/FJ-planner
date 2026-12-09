@@ -1,0 +1,36 @@
+{
+  "_comment": "发车位（弹射器）规则。改这个文件即可调整干涉位置、冷却、间隔和偏好顺序。",
+  "schema_version": 1,
+  "rule_set": "catapult",
+  "description": "发车位的干涉位置、冷却时间、相互间隔和使用偏好顺序",
+
+  "items": {
+    "C1": {
+      "interference_slots": ["P1-5", "P1-6", "P1-8", "P1-9", "P1-10"],
+      "cooldown_s": 40,
+      "separation_s": 40,
+      "preference_cycle": ["C1", "C3", "C2", "C3", "C1", "C2"]
+    },
+    "C2": {
+      "interference_slots": ["P1-5", "P1-6", "P1-8", "P1-9"],
+      "cooldown_s": 40,
+      "separation_s": 40,
+      "preference_cycle": ["C1", "C3", "C2", "C3", "C1", "C3"]
+    },
+    "C3": {
+      "interference_slots": ["H3", "H4"],
+      "cooldown_s": 40,
+      "separation_s": 40,
+      "preference_cycle": ["C1", "C3", "C2", "C3", "C1", "C2"]
+    }
+  },
+
+  "_preference_comment": "preference_cycle 是一个循环序列：第 1 次使用时优先第 1 项，第 2 次用第 2 项，用完从头再来。若首选位不可用，按序列顺延，仍不可用则回退到全局候选排序。",
+  "preference_enabled": true,
+
+  "defaults": {
+    "cooldown_s": 0,
+    "separation_s": 0,
+    "interference_slots": []
+  }
+}
