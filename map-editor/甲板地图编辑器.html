@@ -1,0 +1,2023 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>福建舰甲板地图编辑器</title>
+<style>
+  :root{
+    --bg:#0e1622; --panel:#141e2e; --panel2:#1a2638; --line:#25344a;
+    --txt:#e6edf7; --sub:#8ba3c2; --accent:#3fa9f5; --accent2:#f5a623;
+    --ok:#37d67a; --warn:#f5a623; --err:#f2545b;
+    --deck:#dce8f5; --sea:#0a121c;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--txt);
+    font-family:"PingFang SC","Microsoft YaHei","Segoe UI",system-ui,sans-serif;font-size:13px}
+
+  /* ── 顶栏 ── */
+  .top{height:48px;display:flex;align-items:center;gap:12px;padding:0 16px;
+    background:var(--panel);border-bottom:1px solid var(--line);position:relative;z-index:20}
+  .logo{font-weight:600;font-size:14px;letter-spacing:.3px}
+  .logo em{color:var(--accent);font-style:normal}
+  .sep{width:1px;height:20px;background:var(--line)}
+  .status{font-size:12px;color:var(--sub);display:flex;align-items:center;gap:6px}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--sub)}
+  .dot.on{background:var(--ok);box-shadow:0 0 6px var(--ok)}
+  .dot.off{background:var(--err)}
+  .grow{flex:1}
+  button{font-family:inherit;font-size:12px;color:var(--txt);background:var(--panel2);
+    border:1px solid var(--line);border-radius:6px;padding:6px 11px;cursor:pointer;
+    transition:.14s;white-space:nowrap}
+  button:hover{background:#23324a;border-color:#3a4f6d}
+  button:active{transform:translateY(1px)}
+  button.pri{background:var(--accent);border-color:var(--accent);color:#04121f;font-weight:600}
+  button.pri:hover{background:#5cbaff}
+  button.danger{color:#ffb4b8;border-color:#5a2a2f}
+  button.danger:hover{background:#3a1d22}
+  button.sm{padding:4px 8px;font-size:11px}
+  button.on{background:var(--accent);color:#04121f;border-color:var(--accent);font-weight:600}
+  button.icon-btn{display:inline-flex;align-items:center;justify-content:center;
+    padding:6px 9px;color:var(--txt)}
+  button.icon-btn.disabled{opacity:.32;cursor:not-allowed;pointer-events:none}
+
+  /* ── 布局 ── */
+  .main{display:flex;height:calc(100% - 48px)}
+  .rail{width:186px;flex:0 0 186px;background:var(--panel);border-right:1px solid var(--line);
+    display:flex;flex-direction:column;overflow-y:auto}
+  .rail h4{font-size:11px;letter-spacing:1.2px;color:var(--sub);font-weight:600;
+    padding:12px 14px 6px;text-transform:uppercase}
+  .tool{display:flex;align-items:center;gap:9px;padding:7px 14px;cursor:pointer;
+    font-size:12.5px;border-left:2px solid transparent;transition:.12s;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tool:hover{background:#1b2839}
+  .tool.active{background:#1d2f47;border-left-color:var(--accent);color:#fff}
+  .tool .ic{width:16px;text-align:center;font-size:13px}
+
+  .canvas-wrap{flex:1;position:relative;background:var(--sea);overflow:hidden;min-width:0}
+  svg#stage{position:absolute;left:0;top:0;width:100%;height:100%;display:block;
+    cursor:default;touch-action:none}
+
+  /* ── 右侧属性面板 ── */
+  .inspector{width:214px;flex:0 0 214px;background:var(--panel);border-left:1px solid var(--line);
+    display:flex;flex-direction:column;overflow-y:auto}
+  .inspector .empty{padding:24px 16px;color:var(--sub);font-size:12px;line-height:1.7;text-align:center}
+  .field{padding:9px 14px;border-bottom:1px solid #1b2534}
+  .field label{display:block;font-size:11px;color:var(--sub);margin-bottom:4px}
+  .field input,.field select{width:100%;background:#0e1622;border:1px solid var(--line);
+    border-radius:5px;color:var(--txt);padding:5px 8px;font-size:12px;font-family:inherit}
+  .field input:focus,.field select:focus{outline:none;border-color:var(--accent)}
+  .row2{display:flex;gap:8px}
+  .row2>*{flex:1}
+  .hint{font-size:11px;color:var(--sub);padding:8px 14px;line-height:1.6}
+
+  /* 顶点坐标列表 */
+  .vtx-list{max-height:168px;overflow-y:auto;margin-top:4px}
+  .vtx-head{display:grid;grid-template-columns:18px 1fr 1fr 20px;gap:4px;
+    font-size:10px;color:var(--sub);margin-bottom:3px;padding:0 1px}
+  .vtx-row{display:grid;grid-template-columns:18px 1fr 1fr 20px;gap:4px;
+    align-items:center;margin-bottom:3px}
+  .vtx-row .vtx-idx{font-size:10px;color:var(--sub);text-align:center;
+    font-variant-numeric:tabular-nums}
+  .vtx-row input{padding:3px 5px;font-size:11px}
+  .vtx-del{background:transparent;border:none;color:#7a8ba0;cursor:pointer;font-size:14px;
+    line-height:1;padding:0}
+  .vtx-del:hover{color:#ff7b82;background:transparent;border:none}
+
+  /* ── 底部状态条 ── */
+  .foot{position:absolute;left:0;right:0;bottom:0;height:26px;display:flex;align-items:center;
+    gap:16px;padding:0 14px;background:rgba(14,22,34,.9);border-top:1px solid var(--line);
+    font-size:11px;color:var(--sub);pointer-events:none}
+  .foot b{color:var(--txt);font-weight:500}
+
+  /* ── SVG 图元样式 ── */
+  .deck{fill:#c9dcef;stroke:#5d84a8;stroke-width:.28}
+  .landing{fill:#a8cdea;fill-opacity:.55;stroke:#7aa9cf;stroke-width:.2}
+  .island{fill:#98a7bb;stroke:#5d6c80;stroke-width:.2}
+  .lift{fill:#b8cde2;stroke:#4c7ba6;stroke-width:.25}
+  .catapult{stroke:#2f7fd0;stroke-width:.55;stroke-linecap:round}
+  .catapult.hit{stroke:#f5a623;stroke-width:.9}
+  .slot-mark{fill:none;stroke:#3f6385;stroke-width:.3;stroke-linecap:round}
+  .slot-mark.thin{stroke-width:.2;stroke:#6e8aa8}
+  .slot-mark.faint{opacity:.7}
+  /* 机头朝向小尖角 */
+  .slot-head{fill:#3f6385;stroke:none}
+  .slot-head.faint{opacity:.7;fill:#6e8aa8}
+  /* 标签统一缩小，机位编号用 1.05px，避免文字压住图形 */
+  .slot-text{font-size:1.05px;fill:#2a4a68;font-weight:600;text-anchor:middle;
+    dominant-baseline:middle;pointer-events:none;user-select:none}
+  .helipad{fill:#fff;stroke:#3b5d80;stroke-width:.24}
+  .helipad-text{font-size:.95px;fill:#2a4a68;font-weight:700;text-anchor:middle;
+    dominant-baseline:middle;pointer-events:none}
+  .charger{fill:#2c8b5a;stroke:#175c39;stroke-width:.16}
+  .fuel{fill:#e08a2c;stroke:#a55d13;stroke-width:.16}
+  .facility-text{font-size:.88px;font-weight:600;text-anchor:middle;
+    dominant-baseline:middle;pointer-events:none;user-select:none}
+  .zone-label{font-size:1.5px;fill:#5b7d9c;font-weight:600;text-anchor:middle;
+    dominant-baseline:middle;pointer-events:none}
+  .jet{stroke:#123049;stroke-width:.18;cursor:grab}
+  .jet.dragging{cursor:grabbing}
+
+  /* 选中/悬停 */
+  .sel-outline{fill:none;stroke:#3fa9f5;stroke-width:.4;stroke-dasharray:.9 .6;
+    pointer-events:none}
+  .hot{filter:brightness(1.15)}
+  .anchor-dot{fill:#6e93b8;stroke:#fff;stroke-width:.1;pointer-events:none}
+  .anchor-dot.valid{fill:#37d67a}
+  .anchor-dot.invalid{fill:#f2545b}
+
+  /* 面顶点编辑手柄 */
+  .vtx-handle{fill:#fff;stroke:#1f8fff;stroke-width:.24;cursor:grab}
+  .vtx-handle:hover{fill:#e8f4ff;stroke-width:.34}
+  .vtx-handle.dragging{cursor:grabbing;fill:#bfe1ff}
+  .vtx-ghost{fill:#1f8fff;fill-opacity:.14;stroke:#1f8fff;stroke-width:.12;
+    stroke-dasharray:.32 .28;cursor:copy}
+  .vtx-ghost:hover{fill-opacity:.4;stroke-width:.2}
+  /* 选中面的轮廓高亮 */
+  .area-active{fill-opacity:.32;stroke:#1f8fff;stroke-width:.4;stroke-dasharray:.9 .5}
+
+  /* Toast */
+  #toast{position:absolute;left:50%;top:16px;transform:translateX(-50%) translateY(-14px);
+    background:#1d2f47;border:1px solid #3a5a7d;border-radius:8px;padding:8px 16px;
+    font-size:12px;opacity:0;transition:.22s;pointer-events:none;z-index:60;white-space:nowrap;
+    box-shadow:0 8px 24px rgba(0,0,0,.4)}
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  #toast.err{border-color:#7a3439;background:#2d1a1d;color:#ffb4b8}
+  #toast.ok{border-color:#2a6b47;background:#15291f;color:#a8f0c6}
+
+  /* 模态 */
+  .modal{position:fixed;inset:0;background:rgba(4,9,15,.72);display:none;
+    align-items:center;justify-content:center;z-index:100}
+  .modal.show{display:flex}
+  .modal .box{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+    padding:20px 22px;width:340px;box-shadow:0 24px 60px rgba(0,0,0,.6)}
+  .modal h3{font-size:14px;margin-bottom:14px;font-weight:600}
+  .modal .opt{display:flex;gap:10px;margin-bottom:10px}
+  .modal .opt button{flex:1;padding:14px 10px;font-size:13px}
+  .modal .act{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+  .legend{display:flex;flex-wrap:wrap;gap:5px 12px;padding:8px 14px;font-size:11px;color:var(--sub)}
+  .legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;
+    vertical-align:-1px}
+  /* 窄屏自适应：窗口不够宽时压缩两侧栏，把空间让给画布 */
+  @media (max-width:1100px){
+    .rail{width:150px;flex:0 0 150px}
+    .rail h4{padding:9px 10px 4px}
+    .tool{padding:6px 10px;font-size:12px;gap:7px}
+    .inspector{width:190px;flex:0 0 190px}
+    .legend{padding:6px 10px;font-size:10px;gap:4px 8px}
+  }
+  @media (max-width:640px){
+    .rail{width:46px;flex:0 0 46px;overflow:hidden}
+    .rail h4,.rail .legend,.rail .tool>span:not(.ic){display:none}
+    .tool{justify-content:center;padding:9px 0}
+    .inspector{width:150px;flex:0 0 150px}
+  }
+</style>
+</head>
+<body>
+
+<div class="top">
+  <div class="logo">福建舰 · <em>甲板地图编辑器</em></div>
+  <div class="sep"></div>
+  <div class="status">
+    <span class="dot" id="connDot"></span>
+    <span id="connText">连接中…</span>
+  </div>
+  <div class="grow"></div>
+  <button id="btnUndo" class="icon-btn" title="撤销 (Ctrl+Z)">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+         stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>
+    </svg>
+  </button>
+  <button id="btnRedo" class="icon-btn" title="重做 (Ctrl+Y)">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+         stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>
+    </svg>
+  </button>
+  <div class="sep"></div>
+  <button id="btnReload" title="从磁盘重新读取">重新载入</button>
+  <button id="btnExport">导出 JSON</button>
+  <button id="btnSave" class="pri" title="立即写回 fjj.scene.json">保存到文件</button>
+</div>
+
+<div class="main">
+  <div class="rail">
+    <h4>工具</h4>
+    <div class="tool active" data-tool="select"><span class="ic">➤</span>选择 / 拖动</div>
+    <div class="tool" data-tool="add-slot"><span class="ic">✚</span>新增机位</div>
+    <div class="tool" data-tool="add-helipad"><span class="ic">◯</span>新增 H 点</div>
+    <div class="tool" data-tool="add-transferslot"><span class="ic">⊹</span>新增 T 机位</div>
+    <div class="tool" data-tool="add-charger"><span class="ic">▣</span>新增充电口</div>
+    <div class="tool" data-tool="add-fuel"><span class="ic">▲</span>新增油口</div>
+
+    <h4>飞机</h4>
+    <div class="tool" data-tool="add-jet-A"><span class="ic" style="color:#e0703c">✈</span>放置 A 型飞机</div>
+    <div class="tool" data-tool="add-jet-B"><span class="ic" style="color:#3d8fc4">✈</span>放置 B 型飞机</div>
+
+    <h4>显示</h4>
+    <div class="tool active" data-toggle="labels"><span class="ic">Aa</span>显示标签</div>
+    <div class="tool active" data-toggle="anchors"><span class="ic">⊙</span>显示可落点</div>
+    <div class="tool active" data-toggle="deck"><span class="ic">▭</span>显示甲板</div>
+
+    <h4>图例</h4>
+    <div class="legend">
+      <span><i style="background:#4a6d90"></i>机位</span>
+      <span><i style="background:#fff;border:1px solid #3b5d80"></i>H 点</span>
+      <span><i style="background:#2f7fd0"></i>弹射器</span>
+      <span><i style="background:#2c8b5a"></i>充电口</span>
+      <span><i style="background:#e08a2c"></i>油口</span>
+      <span><i style="background:#e0703c"></i>A 型机</span>
+      <span><i style="background:#3d8fc4"></i>B 型机</span>
+    </div>
+
+    <h4>统计</h4>
+    <div class="legend" id="stats"></div>
+  </div>
+
+  <div class="canvas-wrap" id="canvasWrap">
+    <svg id="stage" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div class="foot">
+      <span>坐标 <b id="cursorPos">—</b></span>
+      <span id="footHint">拖动飞机时，只有 P 机位 / T 机位 / C 弹射器最左端可落</span>
+      <span class="grow"></span>
+      <span id="footSave"></span>
+      <span id="buildTag" style="color:#4a6d90"></span>
+    </div>
+    <div id="toast"></div>
+  </div>
+
+  <div class="inspector" id="inspector">
+    <div class="empty">选中一个对象<br>在此编辑其属性</div>
+  </div>
+</div>
+
+<div class="modal" id="modalJet">
+  <div class="box">
+    <h3>放置飞机</h3>
+    <div class="opt">
+      <button data-jet="A">A 型<br><span style="font-size:11px;color:var(--sub)">大尺寸</span></button>
+      <button data-jet="B">B 型<br><span style="font-size:11px;color:var(--sub)">小尺寸</span></button>
+    </div>
+    <div class="hint" style="padding:0;font-size:11px;color:var(--sub);line-height:1.6">
+      放置后拖动飞机，可吸附到合法落点。
+    </div>
+    <div class="act">
+      <button onclick="document.getElementById('modalJet').classList.remove('show')">取消</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ═══════════════════════════════════════════════════════════════
+   常量与状态
+   ═══════════════════════════════════════════════════════════════ */
+const VB = { w: 100, h: 100 };          // 逻辑坐标系 100x100
+/* 视图窗口：按甲板+设施的实际包围盒自动贴合 */
+let VIEW = { x: 0, y: 27, w: 100, h: 46 };
+
+/** 视口 = 内容包围盒（保持甲板真实比例，最大化显示） */
+function fitView() {
+  const xs = [], ys = [];
+  const push = (x, y) => { xs.push(x); ys.push(y); };
+
+  (scene.deckOutline || []).forEach((p) => push(p.x, p.y));
+  (scene.points || []).forEach((p) => { if (!p.hidden) push(p.x, p.y); });
+  (scene.areas || []).forEach((a) => (a.vertices || []).forEach((v) => push(v.x, v.y)));
+  (scene.catapults || []).forEach((c) => { push(c.x1, c.y1); push(c.x2, c.y2); });
+  (scene.aircraft || []).forEach((j) => push(j.x, j.y));
+
+  if (!xs.length) return;
+
+  const minX = Math.min(...xs), maxX = Math.max(...xs);
+  const minY = Math.min(...ys), maxY = Math.max(...ys);
+
+  // 左右留白小一些，上下留白稍大（给标签和底部状态条留位置）
+  const padX = 3, padY = 3.5;
+
+  const cw = (maxX - minX) + padX * 2;
+  const ch = (maxY - minY) + padY * 2;
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+
+  const wrap = document.getElementById('canvasWrap');
+  const rw = (wrap && wrap.clientWidth) || 900;
+  const rh = (wrap && wrap.clientHeight) || 600;
+  const boxRatio = rw / rh;
+
+  // 保证视口与容器同比例（否则会 letterbox 留白），
+  // 同时必须完整包住内容 → 取两者所需的较大尺寸。
+  let vw, vh;
+  if (cw / ch >= boxRatio) {
+    vw = cw; vh = cw / boxRatio;      // 内容相对更宽
+  } else {
+    vh = ch; vw = ch * boxRatio;      // 内容相对更高
+  }
+
+  VIEW = { x: cx - vw / 2, y: cy - vh / 2, w: vw, h: vh };
+}
+const API = '';                          // 同源；file:// 打开时回退到 localStorage
+
+let scene = null;                        // 从磁盘读入的完整数据
+let dirty = false;                       // 是否有未保存改动
+let tool = 'select';
+let selected = null;                     // {kind, id}
+let drag = null;                         // 拖动状态
+let show = { labels: true, anchors: true, deck: true };
+let fileMode = 'server';                 // 'server' | 'local'
+
+/* ── 撤销 / 重做历史 ── */
+const history = { stack: [], index: -1, limit: 100 };
+let historyLock = false;                 // 回放时禁止再记录
+
+/** 把当前 scene 快照压入历史（结构性变更前调用） */
+function pushHistory(label) {
+  if (historyLock || !scene) return;
+  const snap = JSON.stringify(scene);
+  // 与当前指针处内容相同则不重复记录
+  if (history.index >= 0 && history.stack[history.index].data === snap) return;
+  // 丢弃 redo 分支
+  history.stack = history.stack.slice(0, history.index + 1);
+  history.stack.push({ data: snap, label: label || '编辑', at: Date.now() });
+  if (history.stack.length > history.limit) history.stack.shift();
+  history.index = history.stack.length - 1;
+  updateHistoryButtons();
+}
+
+/** 恢复某个历史节点 */
+function applyHistory(idx) {
+  if (idx < 0 || idx >= history.stack.length) return;
+  historyLock = true;
+  const prevSel = selected ? { ...selected } : null;
+  scene = JSON.parse(history.stack[idx].data);
+  history.index = idx;
+
+  // 尽量保留原选中对象（若该对象在快照里仍存在）
+  let keep = null;
+  if (prevSel) {
+    if (prevSel.kind === 'point' && scene.points.some((x) => x.id === prevSel.id)) keep = prevSel;
+    else if (prevSel.kind === 'aircraft' && scene.aircraft.some((x) => x.id === prevSel.id)) keep = prevSel;
+    else if (prevSel.kind === 'catapult' && scene.catapults.some((x) => x.id === prevSel.id)) keep = prevSel;
+    else if (prevSel.kind === 'area' && scene.areas.some((x) => x.id === prevSel.id)) keep = prevSel;
+  }
+  selected = keep;
+
+  dirty = true;
+  render();
+  refreshInspector();
+  updateStats();
+  updateHistoryButtons();
+  historyLock = false;
+  saveScene();
+}
+
+function undo() {
+  if (history.index <= 0) { toast('没有可撤销的操作', ''); return; }
+  applyHistory(history.index - 1);
+  toast(`已撤销：${history.stack[history.index + 1]?.label || ''}`, 'ok');
+}
+
+function redo() {
+  if (history.index >= history.stack.length - 1) { toast('没有可重做的操作', ''); return; }
+  applyHistory(history.index + 1);
+  toast(`已重做：${history.stack[history.index]?.label || ''}`, 'ok');
+}
+
+function updateHistoryButtons() {
+  const u = document.getElementById('btnUndo');
+  const r = document.getElementById('btnRedo');
+  if (!u || !r) return;
+  u.classList.toggle('disabled', history.index <= 0);
+  r.classList.toggle('disabled', history.index >= history.stack.length - 1);
+  u.title = history.index > 0 ? `撤销：${history.stack[history.index].label}` : '无可撤销';
+  r.title = history.index < history.stack.length - 1
+    ? `重做：${history.stack[history.index + 1].label}` : '无可重做';
+}
+
+const svg = document.getElementById('stage');
+const NS = 'http://www.w3.org/2000/svg';
+
+/* ── 工具函数 ── */
+const el = (tag, attrs = {}) => {
+  const n = document.createElementNS(NS, tag);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  return n;
+};
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const round2 = (v) => Math.round(v * 100) / 100;
+const uid = (p) => p + '-' + Math.random().toString(36).slice(2, 7);
+
+function toast(msg, kind = '') {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = 'show ' + kind;
+  clearTimeout(t._h);
+  t._h = setTimeout(() => { t.className = kind; }, 2200);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   数据加载 / 保存
+   ═══════════════════════════════════════════════════════════════ */
+async function loadScene() {
+  try {
+    const r = await fetch(API + '/api/scene', { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    scene = await r.json();
+    fileMode = 'server';
+    setConn(true, '已连接本地文件');
+  } catch (e) {
+    // 回退顺序：内嵌数据（便携版） → localStorage → 报错
+    if (typeof EMBEDDED_SCENE !== 'undefined' && EMBEDDED_SCENE) {
+      const cached = localStorage.getItem('fjj.scene.json');
+      // 优先用浏览器里改过的版本，其次用内嵌初始数据
+      scene = cached ? JSON.parse(cached) : JSON.parse(JSON.stringify(EMBEDDED_SCENE));
+      fileMode = 'local';
+      setConn(null, cached ? '本地模式（浏览器缓存）' : '本地模式（内嵌数据）');
+      if (!cached) localStorage.setItem('fjj.scene.json', JSON.stringify(scene));
+    } else {
+      const cached = localStorage.getItem('fjj.scene.json');
+      if (cached) {
+        scene = JSON.parse(cached);
+        fileMode = 'local';
+        setConn(null, '离线模式（仅浏览器缓存）');
+        toast('未连上本地服务，已在离线模式载入缓存', 'err');
+      } else {
+        setConn(false, '无法加载数据');
+        toast('无法加载 fjj.scene.json，请用 node server.js 启动', 'err');
+        return;
+      }
+    }
+  }
+  migrate(scene);
+  dirty = false;
+  // 以当前磁盘内容作为历史起点
+  history.stack = [];
+  history.index = -1;
+  pushHistory('载入文件');
+  render();
+  updateStats();
+  refreshInspector();
+  updateHistoryButtons();
+}
+
+function setConn(ok, text) {
+  const d = document.getElementById('connDot');
+  d.className = 'dot ' + (ok === true ? 'on' : ok === false ? 'off' : '');
+  document.getElementById('connText').textContent = text;
+}
+
+/** 兼容旧数据：补齐新增集合 */
+function migrate(s) {
+  s.points = s.points || [];
+  s.areas = s.areas || [];
+  s.catapults = s.catapults || [];
+  s.aircraft = s.aircraft || [];
+  s.units = s.units && s.units.length ? s.units : [
+    { id: 'A', name: 'A 型', size: 'large' },
+    { id: 'B', name: 'B 型', size: 'small' },
+  ];
+  s.deckOutline = s.deckOutline || [];
+  if (!s.deckPlans || !s.deckPlans.length) s.deckPlans = [{ id: 'plan-1', name: '布局 1', placements: [] }];
+  s.deckPlans.forEach((p) => { p.placements = p.placements || []; });
+}
+
+async function saveScene() {
+  // 飞机实例统一落到实际占位的字段里，方便外部程序读取
+  const payload = JSON.stringify(scene, null, 2);
+
+  if (fileMode === 'server') {
+    try {
+      const r = await fetch(API + '/api/scene', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+      });
+      const j = await r.json();
+      if (!r.ok || !j.ok) throw new Error(j.error || 'HTTP ' + r.status);
+      dirty = false;
+      document.getElementById('footSave').textContent =
+        `已保存 ${new Date().toLocaleTimeString()} · ${(j.bytes / 1024).toFixed(1)} KB`;
+      toast('已写入 fjj.scene.json', 'ok');
+      return true;
+    } catch (e) {
+      toast('保存失败：' + e.message, 'err');
+      return false;
+    }
+  } else {
+    localStorage.setItem('fjj.scene.json', payload);
+    dirty = false;
+    document.getElementById('footSave').textContent = '已保存到浏览器缓存（离线）';
+    toast('离线模式：已存到浏览器缓存，非底层文件', 'err');
+    return true;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   落点判定：飞机能放在哪里
+   ═══════════════════════════════════════════════════════════════ */
+/**
+ * 返回所有合法落点 [{id,kind,x,y,label}]
+ * kind: 'slot'(P机位) | 'transfer'(T机位) | 'catapult-start'(C最左端)
+ */
+function getAnchors() {
+  const out = [];
+  (scene.points || []).forEach((p) => {
+    if (p.hidden) return;
+    if (p.type === 'slot') out.push({ id: p.id, kind: 'slot', x: p.x, y: p.y, label: p.name });
+    else if (p.type === 'transfer') out.push({ id: p.id, kind: 'transfer', x: p.x, y: p.y, label: p.name });
+  });
+  (scene.catapults || []).forEach((c) => {
+    if (c.hidden) return;
+    // 最左端 = x 较小的那一端
+    const left = c.x1 <= c.x2 ? { x: c.x1, y: c.y1 } : { x: c.x2, y: c.y2 };
+    out.push({ id: c.id, kind: 'catapult-start', x: left.x, y: left.y, label: c.name });
+  });
+  return out;
+}
+
+function findAnchor(x, y, maxDist = 3.2) {
+  let best = null, bd = Infinity;
+  for (const a of getAnchors()) {
+    const d = Math.hypot(a.x - x, a.y - y);
+    if (d < bd && d <= maxDist) { bd = d; best = a; }
+  }
+  return best;
+}
+
+/* 某个落点是否已被别的飞机占用 */
+function isAnchorOccupied(anchorId, exceptJetId) {
+  return (scene.aircraft || []).some(
+    (a) => a.id !== exceptJetId && a.anchorId === anchorId
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   渲染
+   ═══════════════════════════════════════════════════════════════ */
+function render() {
+  svg.innerHTML = '';
+  fitView();
+  svg.setAttribute('viewBox', `${VIEW.x} ${VIEW.y} ${VIEW.w} ${VIEW.h}`);
+  svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+  // 诊断：把视口与容器尺寸写到状态栏
+  const bg = document.getElementById('buildTag');
+  if (bg) {
+    const wr = document.getElementById('canvasWrap');
+    bg.textContent = `vb[${VIEW.x.toFixed(1)},${VIEW.y.toFixed(1)},${VIEW.w.toFixed(1)},${VIEW.h.toFixed(1)}] box[${wr.clientWidth}x${wr.clientHeight}]`;
+  }
+
+  const gDeck = el('g', { id: 'gDeck' });
+  const gArea = el('g', { id: 'gArea' });
+  const gCat  = el('g', { id: 'gCat' });
+  const gPoint= el('g', { id: 'gPoint' });
+  const gJet  = el('g', { id: 'gJet' });
+  const gAnch = el('g', { id: 'gAnch' });
+  const gSel  = el('g', { id: 'gSel' });
+
+  // ── 甲板轮廓 ──
+  if (show.deck && scene.deckOutline.length) {
+    const pts = scene.deckOutline.map((p) => `${p.x},${p.y}`).join(' ');
+    gDeck.appendChild(el('polygon', { points: pts, class: 'deck' }));
+  }
+
+  // ── 面：降落区 / 舰岛 / 升降梯 ──
+  (scene.areas || []).forEach((a) => {
+    if (a.hidden || !a.vertices || !a.vertices.length) return;
+    const v = a.vertices;
+    const cls = a.kind === 'island' ? 'island'
+      : a.kind === 'lift' ? 'lift'
+      : a.kind === 'label' ? null
+      : 'landing';
+
+    if (a.kind === 'label') {
+      const t = el('text', {
+        x: v[0].x, y: v[0].y, class: 'zone-label',
+      });
+      t.textContent = a.name;
+      gArea.appendChild(t);
+    } else if (v.length >= 3) {
+      const poly = el('polygon', {
+        points: v.map((p) => `${p.x},${p.y}`).join(' '),
+        class: cls,
+        'data-area': a.id,
+      });
+      poly.style.cursor = 'pointer';
+      gArea.appendChild(poly);
+      // 升降梯文字（E1 / E2）
+      if (a.kind === 'lift' && show.labels) {
+        const cx = v.reduce((s, p) => s + p.x, 0) / v.length;
+        const cy = v.reduce((s, p) => s + p.y, 0) / v.length;
+        const t = el('text', {
+          x: cx, y: cy, class: 'zone-label',
+          style: 'font-size:1.15px;fill:#2c5c85;font-weight:700',
+        });
+        t.textContent = a.name;
+        gArea.appendChild(t);
+      }
+    }
+  });
+
+  // ── 弹射器轨道 ──
+  (scene.catapults || []).forEach((c) => {
+    if (c.hidden) return;
+    const line = el('line', {
+      x1: c.x1, y1: c.y1, x2: c.x2, y2: c.y2,
+      class: 'catapult', 'data-cat': c.id,
+    });
+    gCat.appendChild(line);
+    if (show.labels) {
+      const t = el('text', {
+        x: (c.x1 + c.x2) / 2, y: Math.min(c.y1, c.y2) - 0.62,
+        class: 'slot-text', style: 'fill:#1f5d9e',
+      });
+      t.textContent = c.name;
+      gCat.appendChild(t);
+    }
+    // 最左端标记
+    const left = c.x1 <= c.x2 ? { x: c.x1, y: c.y1 } : { x: c.x2, y: c.y2 };
+    gCat.appendChild(el('circle', {
+      cx: left.x, cy: left.y, r: 0.42,
+      fill: '#fff', stroke: '#2f7fd0', 'stroke-width': .22,
+    }));
+  });
+
+  // ── 点位 ──
+  (scene.points || []).forEach((p) => {
+    if (p.hidden) return;
+    const g = el('g', { 'data-point': p.id, style: 'cursor:grab' });
+
+    if (p.type === 'slot' || p.type === 'transfer') {
+      // 长十字：一长一短，表示飞机停放姿态
+      //   长边 = 机身纵轴（机头朝向），短边 = 机翼横轴
+      //   heading = 0 时机头朝右（+X），与弹射器方向约定一致
+      const isTransfer = p.type === 'transfer';
+      // 长边明显长于短边（约 2.2 : 1），才能一眼看出飞机纵轴姿态
+      const L = isTransfer ? 1.00 : 1.42;   // 长边半长（机身纵轴）
+      const S = isTransfer ? 0.42 : 0.62;   // 短边半长（翼展轴）
+      const ang = p.heading || 0;
+
+      // 用单个 <g> 整体旋转，长短边同步转
+      const cross = el('g', {
+        transform: `translate(${p.x},${p.y}) rotate(${ang})`,
+      });
+
+      // 长边（机身纵轴，横向）—— 略粗
+      cross.appendChild(el('line', {
+        x1: -L, y1: 0, x2: L, y2: 0,
+        class: 'slot-mark' + (isTransfer ? ' thin' : ''),
+      }));
+      // 短边（翼展横轴，纵向）—— 细
+      cross.appendChild(el('line', {
+        x1: 0, y1: -S, x2: 0, y2: S,
+        class: 'slot-mark thin' + (isTransfer ? ' faint' : ''),
+      }));
+      // 机头方向小尖角，标示朝向
+      cross.appendChild(el('polygon', {
+        points: `${L + 0.52},0 ${L + 0.02},-0.24 ${L + 0.02},0.24`,
+        class: 'slot-head' + (isTransfer ? ' faint' : ''),
+      }));
+      g.appendChild(cross);
+
+      // 命中区（放大的透明圆）
+      g.appendChild(el('circle', {
+        cx: p.x, cy: p.y, r: 1.4, fill: 'transparent',
+      }));
+      if (show.labels) {
+        const t = el('text', {
+          x: p.x, y: p.y + 1.22, class: 'slot-text',
+        });
+        t.textContent = p.name;
+        g.appendChild(t);
+      }
+    } else if (p.type === 'helipad') {
+      g.appendChild(el('circle', {
+        cx: p.x, cy: p.y, r: 0.92, class: 'helipad',
+      }));
+      if (show.labels) {
+        const t = el('text', { x: p.x, y: p.y, class: 'helipad-text' });
+        t.textContent = p.name;
+        g.appendChild(t);
+      }
+    } else if (p.type === 'charger') {
+      g.appendChild(el('rect', {
+        x: p.x - 0.5, y: p.y - 0.5, width: 1.0, height: 1.0, class: 'charger',
+      }));
+      if (show.labels) {
+        const t = el('text', {
+          x: p.x, y: p.y + 1.05, class: 'facility-text',
+          style: 'fill:#1f6b45',
+        });
+        t.textContent = p.name;
+        g.appendChild(t);
+      }
+    } else if (p.type === 'fuel') {
+      // 三角形尖端朝外：本地顶点尖朝上(0,-0.62)，按 outward 角度旋转后
+      // 尖端方向恰好等于船体外法线，即"垂直船体指向船外"
+      const ang = p.outward != null ? p.outward : 0;
+      const tri = el('polygon', {
+        points: [-0.56, 0.4, 0.56, 0.4, 0, -0.62].join(' '),
+        class: 'fuel',
+        transform: `translate(${p.x},${p.y}) rotate(${ang})`,
+      });
+      g.appendChild(tri);
+      if (show.labels) {
+        // 标签放在尖端反方向（即朝船内一侧）
+        const rad = ang * Math.PI / 180;
+        const lx = p.x + Math.sin(rad) * 0.95;
+        const ly = p.y - Math.cos(rad) * 0.95;
+        const t = el('text', {
+          x: lx, y: ly, class: 'facility-text',
+          style: 'fill:#9c5710',
+        });
+        t.textContent = p.name;
+        g.appendChild(t);
+      }
+    }
+    gPoint.appendChild(g);
+  });
+
+  // ── 飞机 ──
+  (scene.aircraft || []).forEach((jet) => {
+    const u = (scene.units || []).find((x) => x.id === jet.type) || { size: 'small' };
+    const big = u.size === 'large';
+
+    // 机型配色：A 型橙红、B 型青蓝，一眼可分
+    const SKIN = {
+      A: { body: '#e0703c', wing: '#c25a2c', tail: '#c25a2c', edge: '#7d3416' },
+      B: { body: '#3d8fc4', wing: '#2f7aa8', tail: '#2f7aa8', edge: '#1a4c6b' },
+    };
+    const skin = SKIN[jet.type] || SKIN.B;
+
+    const g = el('g', { 'data-jet': jet.id, class: 'jet', style: 'cursor:grab' });
+    const rot = jet.heading || 0;
+
+    // 机身（简化的舰载机俯视轮廓）
+    const L = big ? 2.8 : 2.2;   // 半长
+    const W = big ? 1.05 : 0.85; // 半宽（机身）
+    const SW = big ? 2.4 : 1.9;  // 翼展半宽
+
+    const shape = el('g', {
+      transform: `translate(${jet.x},${jet.y}) rotate(${rot})`,
+    });
+    // 机身
+    shape.appendChild(el('path', {
+      d: `M ${L} 0 L ${L * 0.55} ${-W * 0.55} L ${-L * 0.75} ${-W * 0.42}
+          L ${-L} 0 L ${-L * 0.75} ${W * 0.42} L ${L * 0.55} ${W * 0.55} Z`,
+      fill: skin.body,
+      stroke: skin.edge, 'stroke-width': 0.16,
+    }));
+    // 主翼（后掠）
+    shape.appendChild(el('path', {
+      d: `M ${L * 0.05} ${-W * 0.5} L ${-L * 0.42} ${-SW}
+          L ${-L * 0.15} ${-SW} L ${L * 0.42} ${-W * 0.5} Z`,
+      fill: skin.wing, stroke: skin.edge, 'stroke-width': 0.14,
+    }));
+    shape.appendChild(el('path', {
+      d: `M ${L * 0.05} ${W * 0.5} L ${-L * 0.42} ${SW}
+          L ${-L * 0.15} ${SW} L ${L * 0.42} ${W * 0.5} Z`,
+      fill: skin.wing, stroke: skin.edge, 'stroke-width': 0.14,
+    }));
+    // 平尾
+    shape.appendChild(el('path', {
+      d: `M ${-L * 0.72} ${-W * 0.3} L ${-L * 0.95} ${-W * 1.15}
+          L ${-L * 0.8} ${-W * 1.15} L ${-L * 0.58} ${-W * 0.3} Z`,
+      fill: skin.tail, stroke: skin.edge, 'stroke-width': 0.12,
+    }));
+    shape.appendChild(el('path', {
+      d: `M ${-L * 0.72} ${W * 0.3} L ${-L * 0.95} ${W * 1.15}
+          L ${-L * 0.8} ${W * 1.15} L ${-L * 0.58} ${W * 0.3} Z`,
+      fill: skin.tail, stroke: skin.edge, 'stroke-width': 0.12,
+    }));
+
+    // 型号字母
+    const lbl = el('text', {
+      x: 0, y: 0.05, class: 'slot-text',
+      style: `font-size:${big ? 1.15 : 1.0}px;fill:#fff;font-weight:700`,
+    });
+    lbl.textContent = jet.type;
+    shape.appendChild(lbl);
+
+    g.appendChild(shape);
+    g.appendChild(el('circle', { cx: jet.x, cy: jet.y, r: 2.4, fill: 'transparent' }));
+    gJet.appendChild(g);
+  });
+
+  // ── 可落点提示 ──
+  if (show.anchors) {
+    getAnchors().forEach((a) => {
+      if (isAnchorOccupied(a.id, null)) return;
+      gAnch.appendChild(el('circle', {
+        cx: a.x, cy: a.y, r: 0.55,
+        class: 'anchor-dot', opacity: 0.85,
+      }));
+    });
+  }
+
+  // ── 选中框 ──
+  if (selected) {
+    const selArea = selected.kind === 'area'
+      ? (scene.areas || []).find((x) => x.id === selected.id) : null;
+
+    if (selArea && selArea.kind !== 'label' && selArea.vertices.length >= 3) {
+      // 多边形：沿实际轮廓描边，不画包围盒（否则会误导形状）
+      gSel.appendChild(el('polygon', {
+        points: selArea.vertices.map((p) => `${p.x},${p.y}`).join(' '),
+        class: 'sel-outline',
+      }));
+    } else {
+      const b = getBounds(selected);
+      if (b) {
+        gSel.appendChild(el('rect', {
+          x: b.x - 0.5, y: b.y - 0.5, width: b.w + 1, height: b.h + 1,
+          class: 'sel-outline',
+        }));
+      }
+    }
+  }
+
+  // ── 选中面的顶点手柄（可拖动改形状 / 边中点可插入新顶点）──
+  if (selected && selected.kind === 'area') {
+    const a = (scene.areas || []).find((x) => x.id === selected.id);
+    if (a && a.kind !== 'label' && a.vertices.length >= 3) {
+      const gHandles = el('g', { id: 'gHandles' });
+      const pts = a.vertices;
+      const n = pts.length;
+
+      // 边中点：点击插入新顶点
+      for (let i = 0; i < n; i++) {
+        const p1 = pts[i], p2 = pts[(i + 1) % n];
+        const mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2;
+        const ghost = el('circle', {
+          cx: mx, cy: my, r: 0.5, class: 'vtx-ghost',
+          'data-mid': i,
+        });
+        gHandles.appendChild(ghost);
+      }
+
+      // 顶点手柄
+      pts.forEach((p, i) => {
+        gHandles.appendChild(el('circle', {
+          cx: p.x, cy: p.y, r: 0.72, class: 'vtx-handle',
+          'data-vtx': i,
+        }));
+      });
+      gSel.appendChild(gHandles);
+    }
+  }
+
+  svg.append(gDeck, gArea, gCat, gPoint, gJet, gAnch, gSel);
+}
+
+/* 计算某对象的包围盒（用于选中框） */
+function getBounds(sel) {
+  if (!sel) return null;
+  if (sel.kind === 'point') {
+    const p = (scene.points || []).find((x) => x.id === sel.id);
+    if (!p) return null;
+    return { x: p.x - 1.2, y: p.y - 1.2, w: 2.4, h: 2.4 };
+  }
+  if (sel.kind === 'catapult') {
+    const c = (scene.catapults || []).find((x) => x.id === sel.id);
+    if (!c) return null;
+    return {
+      x: Math.min(c.x1, c.x2), y: Math.min(c.y1, c.y2),
+      w: Math.abs(c.x2 - c.x1), h: Math.abs(c.y2 - c.y1),
+    };
+  }
+  if (sel.kind === 'area') {
+    const a = (scene.areas || []).find((x) => x.id === sel.id);
+    if (!a || !a.vertices.length) return null;
+    const xs = a.vertices.map((v) => v.x), ys = a.vertices.map((v) => v.y);
+    return { x: Math.min(...xs), y: Math.min(...ys),
+             w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+  }
+  if (sel.kind === 'aircraft') {
+    const j = (scene.aircraft || []).find((x) => x.id === sel.id);
+    if (!j) return null;
+    return { x: j.x - 1.8, y: j.y - 1.8, w: 3.6, h: 3.6 };
+  }
+  return null;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   坐标换算：屏幕 → 逻辑坐标
+   ═══════════════════════════════════════════════════════════════ */
+function toLogic(evt) {
+  const r = svg.getBoundingClientRect();
+  const vb = svg.viewBox.baseVal;
+  // preserveAspectRatio="xMidYMid meet"：等比缩放后居中，两侧/上下留白
+  const scale = Math.min(r.width / vb.width, r.height / vb.height);
+  const offX = r.left + (r.width - vb.width * scale) / 2;
+  const offY = r.top + (r.height - vb.height * scale) / 2;
+  return {
+    x: vb.x + (evt.clientX - offX) / scale,
+    y: vb.y + (evt.clientY - offY) / scale,
+  };
+}
+
+/* ── 拖动面的单个顶点 ── */
+function startDragVertex(e, index) {
+  if (!selected || selected.kind !== 'area') return;
+  const a = scene.areas.find((x) => x.id === selected.id);
+  if (!a || !a.vertices[index]) return;
+  const q = toLogic(e);
+  drag = {
+    type: 'vertex', id: a.id, index, moved: false,
+    grabDX: a.vertices[index].x - q.x,
+    grabDY: a.vertices[index].y - q.y,
+    origX: a.vertices[index].x,
+    origY: a.vertices[index].y,
+    label: a.name,
+  };
+  try { svg.setPointerCapture(e.pointerId); } catch (_) {}
+  e.preventDefault();
+}
+
+/* ── 在指定边（第 i 条边）的中点插入新顶点 ── */
+function insertVertexAt(edgeIndex) {
+  if (!selected || selected.kind !== 'area') return;
+  const a = scene.areas.find((x) => x.id === selected.id);
+  if (!a) return;
+  const n = a.vertices.length;
+  const p1 = a.vertices[edgeIndex];
+  const p2 = a.vertices[(edgeIndex + 1) % n];
+  const mid = {
+    x: round2((p1.x + p2.x) / 2),
+    y: round2((p1.y + p2.y) / 2),
+  };
+  a.vertices.splice(edgeIndex + 1, 0, mid);
+  dirty = true;
+  pushHistory(`在 ${a.name} 插入顶点`);
+  render();
+  refreshInspector();
+  saveScene();
+  toast(`已在边 ${edgeIndex + 1} 插入顶点（共 ${a.vertices.length} 个）`, 'ok');
+}
+
+/* ── 删除面的某个顶点 ── */
+function deleteVertex(index) {
+  if (!selected || selected.kind !== 'area') return;
+  const a = scene.areas.find((x) => x.id === selected.id);
+  if (!a) return;
+  if (a.vertices.length <= 3) {
+    toast('至少需要 3 个顶点', 'err');
+    return;
+  }
+  a.vertices.splice(index, 1);
+  dirty = true;
+  pushHistory(`删除 ${a.name} 的顶点`);
+  render();
+  refreshInspector();
+  saveScene();
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   旋转选中对象（滚轮 / 右侧输入框共用）
+   ═══════════════════════════════════════════════════════════════ */
+let wheelTimer = null;
+function rotateSelected(deltaDeg) {
+  if (!selected) return;
+  const { kind, id } = selected;
+
+  if (kind === 'aircraft') {
+    const j = scene.aircraft.find((x) => x.id === id);
+    if (!j) return;
+    j.heading = normDeg((j.heading || 0) + deltaDeg);
+    // 手动旋转后视为已脱离落点朝向约束，但仍保留归属
+  } else if (kind === 'point') {
+    const p = scene.points.find((x) => x.id === id);
+    if (!p) return;
+    if (p.type === 'fuel') {
+      // 油口旋转的是三角形朝向
+      p.outward = normDeg((p.outward || 0) + deltaDeg);
+    } else {
+      p.heading = normDeg((p.heading || 0) + deltaDeg);
+    }
+  } else if (kind === 'catapult') {
+    const c = scene.catapults.find((x) => x.id === id);
+    if (!c) return;
+    rotateLineAroundCenter(c, deltaDeg);
+  } else if (kind === 'shape') {
+    // 面由 area 分支处理，见下
+    const a = scene.areas.find((x) => x.id === id);
+    if (!a) return;
+    rotateVertices(a, deltaDeg);
+  } else if (kind === 'area') {
+    const a = scene.areas.find((x) => x.id === id);
+    if (!a) return;
+    rotateVertices(a, deltaDeg);
+  }
+
+  dirty = true;
+  render();
+  refreshInspector();
+
+  // 连续滚轮结束后统一记一次历史
+  clearTimeout(wheelTimer);
+  wheelTimer = setTimeout(() => {
+    pushHistory('旋转');
+    saveScene();
+  }, 420);
+}
+
+function normDeg(d) {
+  let v = Math.round(d * 10) / 10;
+  v = ((v % 360) + 360) % 360;
+  return v;
+}
+
+/** 绕中心旋转弹射器两端点 */
+function rotateLineAroundCenter(c, deltaDeg) {
+  const cx = (c.x1 + c.x2) / 2, cy = (c.y1 + c.y2) / 2;
+  const r = deltaDeg * Math.PI / 180;
+  const cos = Math.cos(r), sin = Math.sin(r);
+  const rot = (x, y) => {
+    const dx = x - cx, dy = y - cy;
+    return [cx + dx * cos - dy * sin, cy + dx * sin + dy * cos];
+  };
+  [c.x1, c.y1] = rot(c.x1, c.y1).map(round2);
+  [c.x2, c.y2] = rot(c.x2, c.y2).map(round2);
+}
+
+/** 绕顶点质心旋转整个面 */
+function rotateVertices(a, deltaDeg) {
+  if (!a.vertices || a.vertices.length < 2) return;
+  const cx = a.vertices.reduce((s, v) => s + v.x, 0) / a.vertices.length;
+  const cy = a.vertices.reduce((s, v) => s + v.y, 0) / a.vertices.length;
+  const r = deltaDeg * Math.PI / 180;
+  const cos = Math.cos(r), sin = Math.sin(r);
+  a.vertices = a.vertices.map((v) => {
+    const dx = v.x - cx, dy = v.y - cy;
+    return {
+      x: round2(cx + dx * cos - dy * sin),
+      y: round2(cy + dx * sin + dy * cos),
+    };
+  });
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   事件绑定
+   ═══════════════════════════════════════════════════════════════ */
+function bindEvents() {
+  // 只绑定一次：挂在 svg 上，元素每次重绘也不会丢监听
+  if (bindEvents._done) return;
+  bindEvents._done = true;
+  // 悬停：显示坐标
+  svg.addEventListener('pointermove', (e) => {
+    const p = toLogic(e);
+    document.getElementById('cursorPos').textContent =
+      `${p.x.toFixed(1)}, ${p.y.toFixed(1)}`;
+  });
+
+  /* 滚轮：选中对象时旋转朝向；未选中时保留原有行为（不缩放，仅提示） */
+  svg.addEventListener('wheel', (e) => {
+    if (!selected) return;
+    // 只有可旋转的对象才拦截滚轮
+    const rotatable = selected.kind === 'point' || selected.kind === 'aircraft' ||
+                      selected.kind === 'shape' || selected.kind === 'catapult';
+    if (!rotatable) return;
+    e.preventDefault();
+    // 向上滚 = 逆时针（视觉上逆时针），向下滚 = 顺时针
+    const step = e.shiftKey ? 1 : 5;
+    const delta = e.deltaY > 0 ? step : -step;
+    rotateSelected(delta);
+  }, { passive: false });
+
+  // 点击空白：取消选中 / 放置新对象
+  svg.addEventListener('pointerdown', (e) => {
+    const p = toLogic(e);
+
+    // 新增类工具优先级最高：点哪就在哪放，不被已有点位拦截
+    if (tool !== 'select' && tool.startsWith('add-')) {
+      // 节流：防止一次点击被重复触发（同一位置 300ms 内只放一个）
+      const now = Date.now();
+      if (bindEvents._lastPlace &&
+          now - bindEvents._lastPlace < 300 &&
+          Math.hypot(p.x - bindEvents._lastPos.x, p.y - bindEvents._lastPos.y) < 2) {
+        return;
+      }
+      bindEvents._lastPlace = now;
+      bindEvents._lastPos = p;
+      placeAt(p, tool.replace('add-', ''));
+      return;
+    }
+
+    // 顶点手柄：优先级最高，直接拖动改形状
+    const vtxG = e.target.closest('[data-vtx]');
+    if (vtxG && selected && selected.kind === 'area') {
+      startDragVertex(e, +vtxG.getAttribute('data-vtx'));
+      return;
+    }
+
+    // 边中点：点击插入新顶点
+    const midG = e.target.closest('[data-mid]');
+    if (midG && selected && selected.kind === 'area') {
+      insertVertexAt(+midG.getAttribute('data-mid'));
+      return;
+    }
+
+    // 命中飞机
+    const jetG = e.target.closest('[data-jet]');
+    if (jetG) {
+      const id = jetG.getAttribute('data-jet');
+      select('aircraft', id);
+      startDragJet(e, id);
+      return;
+    }
+
+    // 命中点位
+    const ptG = e.target.closest('[data-point]');
+    if (ptG) {
+      const id = ptG.getAttribute('data-point');
+      select('point', id);
+      startDragPoint(e, id);
+      return;
+    }
+
+    // 命中弹射器（可拖动整条轨道）
+    const catG = e.target.closest('[data-cat]');
+    if (catG) {
+      const cid = catG.getAttribute('data-cat');
+      select('catapult', cid);
+      startDragShape(e, 'catapult', cid);
+      return;
+    }
+
+    // 命中所属面（舰岛 / 降落区 / 升降梯，可整体拖动）
+    const areaG = e.target.closest('[data-area]');
+    if (areaG) {
+      const aid = areaG.getAttribute('data-area');
+      select('area', aid);
+      startDragShape(e, 'area', aid);
+      return;
+    }
+
+    select(null, null);
+  });
+
+  // 全局拖动
+  window.addEventListener('pointermove', onDragMove);
+  window.addEventListener('pointerup', onDragEnd);
+  window.addEventListener('pointercancel', onDragEnd);
+}
+
+/* 选中 */
+function select(kind, id) {
+  selected = kind ? { kind, id } : null;
+  render();
+  refreshInspector();
+}
+
+/* ── 拖动飞机：只能落到合法锚点 ── */
+function startDragJet(e, id) {
+  const j = scene.aircraft.find((x) => x.id === id);
+  if (!j) return;
+  const p = toLogic(e);
+  // 记录抓取偏移：光标与物体中心的差值，拖动时保持这个差值不变，物体才不会跳到光标下
+  drag = {
+    type: 'jet', id, startX: j.x, startY: j.y, moved: false,
+    grabDX: j.x - p.x, grabDY: j.y - p.y,
+  };
+  try { svg.setPointerCapture(e.pointerId); } catch (_) {}
+  e.preventDefault();
+}
+
+/* ── 拖动点位 ── */
+function startDragPoint(e, id) {
+  const p = scene.points.find((x) => x.id === id);
+  if (!p) return;
+  const q = toLogic(e);
+  drag = {
+    type: 'point', id, startX: p.x, startY: p.y, moved: false,
+    grabDX: p.x - q.x, grabDY: p.y - q.y,
+    label: p.name || p.id,
+    // 快照原始几何，用于拖动中整体平移
+    origin: JSON.parse(JSON.stringify(
+      id ? (scene.points.find((x) => x.id === id)) : {}
+    )),
+  };
+  try { svg.setPointerCapture(e.pointerId); } catch (_) {}
+  e.preventDefault();
+}
+
+/* ── 拖动整条弹射器 / 整个面 ── */
+function startDragShape(e, kind, id) {
+  const q = toLogic(e);
+  const store = kind === 'catapult' ? scene.catapults : scene.areas;
+  const obj = store.find((x) => x.id === id);
+  if (!obj) return;
+
+  if (kind === 'catapult') {
+    drag = {
+      type: 'shape', kind, id, moved: false,
+      grabDX: 0, grabDY: 0,
+      startX: q.x, startY: q.y,
+      origin: { x1: obj.x1, y1: obj.y1, x2: obj.x2, y2: obj.y2 },
+      label: obj.name,
+    };
+  } else {
+    drag = {
+      type: 'shape', kind, id, moved: false,
+      grabDX: 0, grabDY: 0,
+      startX: q.x, startY: q.y,
+      origin: { vertices: obj.vertices.map((v) => ({ x: v.x, y: v.y })) },
+      label: obj.name,
+    };
+  }
+  try { svg.setPointerCapture(e.pointerId); } catch (_) {}
+  e.preventDefault();
+}
+
+function onDragMove(e) {
+  if (!drag) return;
+  const p = toLogic(e);
+  const mx = p.x + (drag.grabDX || 0);
+  const my = p.y + (drag.grabDY || 0);
+  drag.moved = true;
+
+  if (drag.type === 'point') {
+    const pt = scene.points.find((x) => x.id === drag.id);
+    if (!pt) return;
+    pt.x = round2(clamp(mx, 0, VB.w));
+    pt.y = round2(clamp(my, 0, VB.h));
+    dirty = true;
+    render();
+    return;
+  }
+
+  if (drag.type === 'jet') {
+    const j = scene.aircraft.find((x) => x.id === drag.id);
+    if (!j) return;
+    // 自由跟随，但松开时吸附到合法落点
+    j.x = round2(clamp(mx, 0, VB.w));
+    j.y = round2(clamp(my, 0, VB.h));
+    dirty = true;
+    render();
+    // 高亮附近的可落点
+    const a = findAnchor(mx, my, 4.0);
+    svg.querySelectorAll('.anchor-dot').forEach((d) => {
+      d.classList.remove('valid', 'invalid');
+    });
+    if (a) {
+      const occupied = isAnchorOccupied(a.id, drag.id);
+      const dot = [...svg.querySelectorAll('#gAnch circle')].find(
+        (c) => Math.abs(+c.getAttribute('cx') - a.x) < 0.01 &&
+               Math.abs(+c.getAttribute('cy') - a.y) < 0.01
+      );
+      if (dot) dot.classList.add(occupied ? 'invalid' : 'valid');
+    }
+    return;
+  }
+
+  // ── 拖动面的单个顶点 ──
+  if (drag.type === 'vertex') {
+    const a = scene.areas.find((x) => x.id === drag.id);
+    if (!a || !a.vertices[drag.index]) return;
+    a.vertices[drag.index] = {
+      x: round2(clamp(mx, -20, VB.w + 20)),
+      y: round2(clamp(my, -20, VB.h + 20)),
+    };
+    dirty = true;
+    render();
+    return;
+  }
+
+  // ── 整体平移弹射器 / 面 ──
+  if (drag.type === 'shape') {
+    const dx = p.x - drag.startX;
+    const dy = p.y - drag.startY;
+    if (drag.kind === 'catapult') {
+      const c = scene.catapults.find((x) => x.id === drag.id);
+      if (!c) return;
+      c.x1 = round2(drag.origin.x1 + dx); c.y1 = round2(drag.origin.y1 + dy);
+      c.x2 = round2(drag.origin.x2 + dx); c.y2 = round2(drag.origin.y2 + dy);
+    } else {
+      const a = scene.areas.find((x) => x.id === drag.id);
+      if (!a) return;
+      a.vertices = drag.origin.vertices.map((v) => ({
+        x: round2(v.x + dx), y: round2(v.y + dy),
+      }));
+    }
+    dirty = true;
+    render();
+  }
+}
+
+function onDragEnd(e) {
+  if (!drag) return;
+  const d = drag;
+  drag = null;
+
+  if (d.type === 'jet' && d.moved) {
+    const j = scene.aircraft.find((x) => x.id === d.id);
+    if (!j) return;
+
+    const a = findAnchor(j.x, j.y, 4.0);
+    if (!a) {
+      // 不在任何合法落点上 → 回退
+      j.x = d.startX; j.y = d.startY;
+      toast('只能落在 P 机位 / T 机位 / 弹射器最左端，已回退', 'err');
+    } else if (isAnchorOccupied(a.id, j.id)) {
+      j.x = d.startX; j.y = d.startY;
+      toast(`落点 ${a.label} 已被占用，已回退`, 'err');
+    } else {
+      // 吸附并记录归属
+      j.x = a.x; j.y = a.y;
+      j.anchorId = a.id;
+      j.anchorKind = a.kind;
+      if (a.kind === 'catapult-start') {
+        const c = scene.catapults.find((x) => x.id === a.id);
+        j.heading = c ? Math.round(Math.atan2(c.y2 - c.y1, c.x2 - c.x1) * 180 / Math.PI) : 0;
+      }
+      dirty = true;
+      pushHistory(`移动飞机 → ${a.label}`);
+      toast(`已落到 ${a.label}`, 'ok');
+    }
+    // 拖动结束时若有未保存改动，自动保存
+    if (dirty) saveScene();
+    render();
+    refreshInspector();
+    updateStats();
+    return;
+  }
+
+  if (d.type === 'point' && d.moved) {
+    pushHistory(`移动 ${d.label || '点位'}`);
+    saveScene();
+    refreshInspector();
+    return;
+  }
+
+  if (d.type === 'shape' && d.moved) {
+    pushHistory(`移动 ${d.label || ''}`);
+    saveScene();
+    refreshInspector();
+    return;
+  }
+
+  // 顶点拖动结束
+  if (d.type === 'vertex' && d.moved) {
+    // 双击式重合检测：若拖到与相邻点几乎重合，视为删除该顶点
+    const a = scene.areas.find((x) => x.id === d.id);
+    if (a && a.vertices.length > 3) {
+      const cur = a.vertices[d.index];
+      const n = a.vertices.length;
+      const prev = a.vertices[(d.index - 1 + n) % n];
+      const next = a.vertices[(d.index + 1) % n];
+      const tooClose = (q) => q && Math.hypot(q.x - cur.x, q.y - cur.y) < 0.45;
+      if (tooClose(prev) || tooClose(next)) {
+        a.vertices.splice(d.index, 1);
+        toast('顶点与相邻点重合，已合并', 'ok');
+      }
+    }
+    pushHistory(`调整 ${d.label || '形状'}顶点`);
+    saveScene();
+    refreshInspector();
+    render();
+    return;
+  }
+  // 单纯点击（未移动）不保存
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   放置新对象
+   ═══════════════════════════════════════════════════════════════ */
+let slotSeq = { P1: 0, P2: 0, P3: 0 };
+function nextSlotId(zone) {
+  // 找出该区内已用的最大序号
+  const used = (scene.points || [])
+    .filter((p) => p.type === 'slot' && p.zone === zone)
+    .map((p) => {
+      const m = p.id.match(new RegExp('^' + zone + '-(\\d+)$'));
+      return m ? +m[1] : 0;
+    });
+  let n = Math.max(0, ...used) + 1;
+  while ((scene.points || []).some((p) => p.id === `${zone}-${n}`)) n++;
+  return `${zone}-${n}`;
+}
+
+/* 判断点是否在甲板内（射线法），margin 为向外放宽的距离 */
+function pointInPolygon(px, py, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i].x, yi = poly[i].y;
+    const xj = poly[j].x, yj = poly[j].y;
+    const intersect = ((yi > py) !== (yj > py)) &&
+      (px < ((xj - xi) * (py - yi)) / (yj - yi) + xi);
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+/* 点到甲板轮廓的最短距离（用于判断"周边小部分区域"） */
+function distToOutline(px, py, poly) {
+  let min = Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const L2 = dx * dx + dy * dy;
+    if (L2 === 0) continue;
+    let t = ((px - a.x) * dx + (py - a.y) * dy) / L2;
+    t = Math.max(0, Math.min(1, t));
+    const cx = a.x + t * dx, cy = a.y + t * dy;
+    min = Math.min(min, Math.hypot(px - cx, py - cy));
+  }
+  return min;
+}
+
+/* 允许放置的范围：甲板内部 + 边缘外 4 个单位的窄带 */
+function isPlaceable(px, py) {
+  const poly = scene.deckOutline || [];
+  if (poly.length < 3) return true;
+  if (pointInPolygon(px, py, poly)) return true;
+  return distToOutline(px, py, poly) <= 4;
+}
+
+function placeAt(p, kind) {
+  const x = round2(p.x), y = round2(p.y);
+
+  // 限制添加范围：只能在甲板及周边小范围放置
+  if (!isPlaceable(x, y)) {
+    toast('只能在甲板上或其周边小范围添加', 'err');
+    return;
+  }
+
+  if (kind === 'slot') {
+    const zone = pickZone(x, y);
+    const id = nextSlotId(zone);
+    scene.points.push({
+      id, name: id, x, y, heading: 0, type: 'slot', zone,
+      symbol: 'cross', hidden: false, locked: false,
+      tags: [], custom: '', note: '', allowedTypes: null,
+    });
+    toast(`已新增机位 ${id}`, 'ok');
+  } else if (kind === 'transferslot') {
+    let n = scene.points.filter((q) => q.type === 'transfer').length + 1;
+    while (scene.points.some((q) => q.id === `T${n}`)) n++;
+    const id = `T${n}`;
+    scene.points.push({
+      id, name: id, x, y, heading: 0, type: 'transfer', zone: 'T',
+      symbol: 'cross', hidden: false, locked: false,
+      tags: [], custom: '', note: '', allowedTypes: null,
+    });
+    toast(`已新增 T 机位 ${id}`, 'ok');
+  } else if (kind === 'helipad') {
+    let n = scene.points.filter((q) => q.type === 'helipad').length + 1;
+    while (scene.points.some((q) => q.id === `H${n}`)) n++;
+    const id = `H${n}`;
+    scene.points.push({
+      id, name: id, x, y, heading: 0, type: 'helipad', zone: 'H',
+      symbol: 'cross', hidden: false, locked: false,
+      tags: [], custom: '', note: '', allowedTypes: null,
+    });
+    toast(`已新增 H 点 ${id}`, 'ok');
+  } else if (kind === 'charger') {
+    let n = scene.points.filter((q) => q.type === 'charger').length + 1;
+    while (scene.points.some((q) => q.id === `CHG-${n}`)) n++;
+    const id = `CHG-${n}`;
+    scene.points.push({
+      id, name: `充电 ${n}`, x, y, heading: 0, type: 'charger', zone: 'CHG',
+      symbol: 'cross', hidden: false, locked: false,
+      tags: [], custom: '', note: '', allowedTypes: null,
+    });
+    toast(`已新增充电口 ${id}`, 'ok');
+  } else if (kind === 'fuel') {
+    let n = scene.points.filter((q) => q.type === 'fuel').length + 1;
+    while (scene.points.some((q) => q.id === `FUEL-${n}`)) n++;
+    const id = `FUEL-${n}`;
+    scene.points.push({
+      id, name: `油口 ${n}`, x, y, heading: 0, type: 'fuel', zone: 'FUEL',
+      symbol: 'cross', hidden: false, locked: false,
+      tags: [], custom: '', note: '', allowedTypes: null,
+    });
+    toast(`已新增油口 ${id}`, 'ok');
+  } else if (kind === 'zone') {
+    let n = scene.areas.filter((a) => a.kind === 'label').length + 1;
+    const id = `ZONE-${n}`;
+    scene.areas.push({
+      id, name: `区域 ${n}`, kind: 'label',
+      vertices: [{ x, y }], solid: false, hidden: false, locked: false,
+      tags: [], blockedTags: [],
+    });
+    toast(`已新增区域标签`, 'ok');
+  }
+
+  dirty = true;
+  pushHistory(`新增${kindLabel(kind)}`);
+  render();
+  updateStats();
+  saveScene();
+}
+
+function kindLabel(kind) {
+  return ({
+    slot: '机位', transfer: 'T 机位', helipad: 'H 点',
+    charger: '充电口', fuel: '油口', zone: '区域',
+  })[kind] || '对象';
+}
+
+/* 按位置推断属于哪个区（原型图的分区大致范围） */
+function pickZone(x, y) {
+  if (y < 50 && x < 36) return 'P3';   // 左上
+  if (y > 49 && x < 37) return 'P2';   // 左下
+  return 'P1';                          // 其余归区域1
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   属性面板
+   ═══════════════════════════════════════════════════════════════ */
+function refreshInspector() {
+  const box = document.getElementById('inspector');
+  if (!selected) {
+    box.innerHTML = `<div class="empty">选中一个对象<br>在此编辑其属性<br><br>
+      拖动飞机可吸附到<br>P 机位 / T 机位 / C 弹射器最左端</div>`;
+    return;
+  }
+
+  const { kind, id } = selected;
+
+  if (kind === 'point') {
+    const p = scene.points.find((x) => x.id === id);
+    if (!p) return box.innerHTML = '';
+    const typeName = {
+      slot: '机位', transfer: 'T 机位', helipad: 'H 点',
+      charger: '充电口', fuel: '油口',
+    }[p.type] || p.type;
+
+    box.innerHTML = `
+      <div class="field"><label>类型</label>
+        <input value="${typeName}" disabled style="opacity:.6"></div>
+      <div class="field"><label>编号 ID</label>
+        <input id="f-id" value="${p.id}"></div>
+      <div class="field"><label>名称</label>
+        <input id="f-name" value="${p.name}"></div>
+      <div class="field"><label>坐标</label>
+        <div class="row2">
+          <input id="f-x" value="${p.x}" type="number" step="0.1">
+          <input id="f-y" value="${p.y}" type="number" step="0.1">
+        </div></div>
+      ${p.type === 'slot' ? `
+      <div class="field"><label>所属区域</label>
+        <select id="f-zone">
+          ${['P1', 'P2', 'P3'].map((z) =>
+            `<option value="${z}" ${p.zone === z ? 'selected' : ''}>${z}</option>`).join('')}
+        </select></div>` : ''}
+      <div class="field"><label>朝向（度）</label>
+        <input id="f-heading" value="${p.heading || 0}" type="number" step="15"></div>
+      <div class="field">
+        <button class="danger" style="width:100%" id="btnDel">删除该${typeName}</button>
+      </div>
+      <div class="hint">修改 ID 会同步更新引用它的飞机落点归属。</div>
+    `;
+
+    document.getElementById('f-id').onchange = (e) => {
+      const nv = e.target.value.trim();
+      if (!nv || scene.points.some((q) => q.id === nv && q !== p)) {
+        toast('ID 为空或重复', 'err'); return;
+      }
+      const old = p.id;
+      p.id = nv;
+      scene.aircraft.forEach((a) => { if (a.anchorId === old) a.anchorId = nv; });
+      selected.id = nv;
+      dirty = true; render(); saveScene(); refreshInspector();
+    };
+    document.getElementById('f-name').oninput = (e) => {
+      p.name = e.target.value; dirty = true; render();
+    };
+    document.getElementById('f-x').onchange = (e) => {
+      pushHistory(`移动 ${p.name}`);
+      p.x = round2(+e.target.value); dirty = true; render(); saveScene();
+    };
+    document.getElementById('f-y').onchange = (e) => {
+      pushHistory(`移动 ${p.name}`);
+      p.y = round2(+e.target.value); dirty = true; render(); saveScene();
+    };
+    const hEl = document.getElementById('f-heading');
+    if (hEl) hEl.onchange = (e) => {
+      pushHistory(`旋转 ${p.name}`);
+      p.heading = +e.target.value; dirty = true; render(); saveScene();
+    };
+    const zEl = document.getElementById('f-zone');
+    if (zEl) zEl.onchange = (e) => {
+      p.zone = e.target.value; dirty = true; saveScene();
+    };
+    document.getElementById('btnDel').onclick = () => {
+      if (!confirm(`删除 ${p.name}？`)) return;
+      pushHistory(`删除 ${p.name}`);
+      scene.points = scene.points.filter((q) => q !== p);
+      scene.aircraft.forEach((a) => {
+        if (a.anchorId === p.id) { a.anchorId = null; a.anchorKind = null; }
+      });
+      selected = null; dirty = true; render(); refreshInspector(); updateStats(); saveScene();
+    };
+    return;
+  }
+
+  if (kind === 'catapult') {
+    const c = scene.catapults.find((x) => x.id === id);
+    if (!c) return box.innerHTML = '';
+    box.innerHTML = `
+      <div class="field"><label>类型</label><input value="弹射器" disabled style="opacity:.6"></div>
+      <div class="field"><label>编号</label><input id="c-id" value="${c.id}"></div>
+      <div class="field"><label>起点（最左端）</label>
+        <div class="row2">
+          <input id="c-x1" type="number" step="0.1" value="${c.x1}">
+          <input id="c-y1" type="number" step="0.1" value="${c.y1}">
+        </div></div>
+      <div class="field"><label>终点</label>
+        <div class="row2">
+          <input id="c-x2" type="number" step="0.1" value="${c.x2}">
+          <input id="c-y2" type="number" step="0.1" value="${c.y2}">
+        </div></div>
+      <div class="field"><label>冷却（秒）</label>
+        <input id="c-cd" type="number" value="${c.cooldown_s || 0}"></div>
+      <div class="field"><label>相互间隔（秒）</label>
+        <input id="c-sep" type="number" value="${c.separation_s || 0}"></div>
+      <div class="field"><label>朝向（度）· 滚轮也可调</label>
+        <div class="row2">
+          <input id="c-rot" type="number" step="5" value="${round2(
+            Math.atan2(c.y2 - c.y1, c.x2 - c.x1) * 180 / Math.PI)}">
+          <button class="sm" id="c-rot90" title="旋转 90°">+90°</button>
+        </div></div>
+      <div class="field"><button class="danger" style="width:100%" id="c-del">删除该弹射器</button></div>
+      <div class="hint">飞机可落在"最左端"（x 较小的一端）。</div>
+    `;
+    document.getElementById('c-id').onchange = (e) => {
+      const old = c.id; c.id = e.target.value.trim();
+      scene.aircraft.forEach((a) => { if (a.anchorId === old) a.anchorId = c.id; });
+      selected.id = c.id; dirty = true; render(); saveScene(); refreshInspector();
+    };
+    ['x1', 'y1', 'x2', 'y2'].forEach((k) => {
+      document.getElementById('c-' + k).onchange = (e) => {
+        pushHistory(`调整 ${c.name}`);
+        c[k] = round2(+e.target.value); dirty = true; render(); saveScene();
+      };
+    });
+    document.getElementById('c-cd').onchange = (e) => {
+      c.cooldown_s = +e.target.value; dirty = true; saveScene();
+    };
+    document.getElementById('c-sep').onchange = (e) => {
+      c.separation_s = +e.target.value; dirty = true; saveScene();
+    };
+    // 朝向：按输入角度把轨道转到该方向（绕中点）
+    document.getElementById('c-rot').onchange = (e) => {
+      const cur = Math.atan2(c.y2 - c.y1, c.x2 - c.x1) * 180 / Math.PI;
+      rotateLineAroundCenter(c, (+e.target.value) - cur);
+      dirty = true; pushHistory('旋转弹射器'); render(); refreshInspector(); saveScene();
+    };
+    document.getElementById('c-rot90').onclick = () => {
+      rotateLineAroundCenter(c, 90);
+      dirty = true; pushHistory('旋转弹射器'); render(); refreshInspector(); saveScene();
+    };
+    document.getElementById('c-del').onclick = () => {
+      if (!confirm(`删除弹射器 ${c.name}？`)) return;
+      pushHistory(`删除 ${c.name}`);
+      scene.catapults = scene.catapults.filter((q) => q !== c);
+      selected = null; dirty = true; render(); saveScene(); updateStats();
+    };
+    return;
+  }
+
+  if (kind === 'area') {
+    const a = scene.areas.find((x) => x.id === id);
+    if (!a) return box.innerHTML = '';
+    const typeName = a.kind === 'landing' ? '降落区'
+      : a.kind === 'lift' ? '升降梯'
+      : a.kind === 'island' ? '舰岛' : a.kind;
+    const editable = a.kind !== 'label' && a.vertices.length >= 3;
+
+    // 顶点坐标列表（可折叠编辑）
+    const vtxRows = editable ? a.vertices.map((v, i) => `
+      <div class="vtx-row">
+        <span class="vtx-idx">${i + 1}</span>
+        <input class="vtx-x" data-i="${i}" type="number" step="0.1" value="${v.x}">
+        <input class="vtx-y" data-i="${i}" type="number" step="0.1" value="${v.y}">
+        <button class="vtx-del" data-i="${i}" title="删除该顶点">×</button>
+      </div>`).join('') : '';
+
+    box.innerHTML = `
+      <div class="field"><label>类型</label>
+        <input value="${typeName}" disabled style="opacity:.6"></div>
+      <div class="field"><label>名称</label><input id="a-name" value="${a.name}"></div>
+      <div class="field"><label>顶点数</label>
+        <input value="${a.vertices.length}" disabled style="opacity:.6"></div>
+      ${editable ? `
+      <div class="field">
+        <label>顶点坐标（可直接改）</label>
+        <div class="vtx-head"><span class="vtx-idx">#</span><span>X</span><span>Y</span><span></span></div>
+        <div class="vtx-list">${vtxRows}</div>
+      </div>` : ''}
+      <div class="field"><label>旋转（度）· 滚轮也可调</label>
+        <div class="row2">
+          <input id="a-rot" type="number" step="5" value="0" placeholder="增量角度">
+          <button class="sm" id="a-rot90" title="旋转 90°">+90°</button>
+        </div></div>
+      <div class="field"><button class="danger" style="width:100%" id="a-del">删除该区域</button></div>
+      <div class="hint">拖动实心圆点改形状；点边上的虚线圆可插入新顶点；把顶点拖到与相邻点重合即删除。</div>
+    `;
+    document.getElementById('a-name').oninput = (e) => {
+      a.name = e.target.value; dirty = true; render();
+    };
+
+    // 顶点坐标输入
+    box.querySelectorAll('.vtx-x').forEach((inp) => {
+      inp.onchange = (e) => {
+        const i = +e.target.dataset.i;
+        a.vertices[i].x = round2(+e.target.value);
+        dirty = true; pushHistory(`调整 ${a.name} 顶点`); render(); saveScene();
+      };
+    });
+    box.querySelectorAll('.vtx-y').forEach((inp) => {
+      inp.onchange = (e) => {
+        const i = +e.target.dataset.i;
+        a.vertices[i].y = round2(+e.target.value);
+        dirty = true; pushHistory(`调整 ${a.name} 顶点`); render(); saveScene();
+      };
+    });
+    box.querySelectorAll('.vtx-del').forEach((btn) => {
+      btn.onclick = () => {
+        if (!confirm(`删除第 ${+btn.dataset.i + 1} 个顶点？`)) return;
+        deleteVertex(+btn.dataset.i);
+      };
+    });
+
+    document.getElementById('a-rot').onchange = (e) => {
+      const deg = +e.target.value;
+      if (!deg) return;
+      rotateVertices(a, deg);
+      dirty = true; pushHistory(`旋转 ${a.name}`); render(); refreshInspector(); saveScene();
+    };
+    document.getElementById('a-rot90').onclick = () => {
+      rotateVertices(a, 90);
+      dirty = true; pushHistory(`旋转 ${a.name}`); render(); refreshInspector(); saveScene();
+    };
+    document.getElementById('a-del').onclick = () => {
+      if (!confirm(`删除 ${a.name}？`)) return;
+      pushHistory(`删除 ${a.name}`);
+      scene.areas = scene.areas.filter((q) => q !== a);
+      selected = null; dirty = true; render(); saveScene(); updateStats();
+    };
+    return;
+  }
+
+  if (kind === 'aircraft') {
+    const j = scene.aircraft.find((x) => x.id === id);
+    if (!j) return box.innerHTML = '';
+    const anchors = getAnchors();
+    const opts = anchors.map((a) => {
+      const occ = isAnchorOccupied(a.id, j.id);
+      const cur = j.anchorId === a.id ? 'selected' : '';
+      return `<option value="${a.id}" ${cur} ${occ ? 'disabled' : ''}>${a.label}${occ ? '（已占用）' : ''}</option>`;
+    }).join('');
+
+    box.innerHTML = `
+      <div class="field"><label>机型</label>
+        <select id="j-type">
+          ${(scene.units || []).map((u) =>
+            `<option value="${u.id}" ${j.type === u.id ? 'selected' : ''}>${u.name}</option>`).join('')}
+        </select></div>
+      <div class="field"><label>所属落点（可改）</label>
+        <select id="j-anchor">
+          <option value="" ${!j.anchorId ? 'selected' : ''}>— 未落位 —</option>
+          ${opts}
+        </select></div>
+      <div class="field"><label>坐标</label>
+        <div class="row2">
+          <input id="j-x" type="number" step="0.1" value="${j.x}">
+          <input id="j-y" type="number" step="0.1" value="${j.y}">
+        </div></div>
+      <div class="field"><label>朝向（度）</label>
+        <input id="j-h" type="number" step="15" value="${j.heading || 0}"></div>
+      <div class="field"><button class="danger" style="width:100%" id="j-del">移除该飞机</button></div>
+      <div class="hint">也可以直接在图上拖动飞机，靠近合法落点会自动吸附。</div>
+    `;
+    document.getElementById('j-type').onchange = (e) => {
+      pushHistory('更改机型');
+      j.type = e.target.value; dirty = true; render(); saveScene();
+    };
+    document.getElementById('j-anchor').onchange = (e) => {
+      const aid = e.target.value;
+      if (!aid) { j.anchorId = null; j.anchorKind = null; return; }
+      const a = anchors.find((x) => x.id === aid);
+      if (!a) return;
+      if (isAnchorOccupied(aid, j.id)) { toast('该落点已被占用', 'err'); return; }
+      j.x = a.x; j.y = a.y; j.anchorId = a.id; j.anchorKind = a.kind;
+      if (a.kind === 'catapult-start') {
+        const c = scene.catapults.find((x) => x.id === a.id);
+        if (c) j.heading = Math.round(Math.atan2(c.y2 - c.y1, c.x2 - c.x1) * 180 / Math.PI);
+      }
+      dirty = true; render(); refreshInspector(); saveScene();
+      toast(`已落到 ${a.label}`, 'ok');
+    };
+    document.getElementById('j-x').onchange = (e) => {
+      j.x = round2(+e.target.value); dirty = true; render(); saveScene();
+    };
+    document.getElementById('j-y').onchange = (e) => {
+      j.y = round2(+e.target.value); dirty = true; render(); saveScene();
+    };
+    document.getElementById('j-h').onchange = (e) => {
+      pushHistory('旋转飞机');
+      j.heading = +e.target.value; dirty = true; render(); saveScene();
+    };
+    document.getElementById('j-del').onclick = () => {
+      if (!confirm('移除该飞机？')) return;
+      pushHistory('移除飞机');
+      scene.aircraft = scene.aircraft.filter((q) => q !== j);
+      selected = null; dirty = true; render(); refreshInspector(); updateStats(); saveScene();
+    };
+    return;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   统计
+   ═══════════════════════════════════════════════════════════════ */
+function updateStats() {
+  const c = {
+    slot: 0, transfer: 0, helipad: 0, charger: 0, fuel: 0,
+  };
+  (scene.points || []).forEach((p) => { c[p.type] = (c[p.type] || 0) + 1; });
+  const jets = (scene.aircraft || []).length;
+  const box = document.getElementById('stats');
+  box.innerHTML = `
+    <span>机位 <b style="color:#9fc7e8">${c.slot}</b></span>
+    <span>T 位 <b style="color:#9fc7e8">${c.transfer}</b></span>
+    <span>H 点 <b style="color:#9fc7e8">${c.helipad}</b></span>
+    <span>充电 <b style="color:#7fd6a6">${c.charger}</b></span>
+    <span>油口 <b style="color:#f0b06a">${c.fuel}</b></span>
+    <span>弹射器 <b style="color:#84bdf0">${(scene.catapults || []).length}</b></span>
+    <span>飞机 <b style="color:#fff">${jets}</b></span>
+  `;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   工具条 / 顶部按钮
+   ═══════════════════════════════════════════════════════════════ */
+document.querySelectorAll('.tool[data-tool]').forEach((t) => {
+  t.addEventListener('click', () => {
+    const name = t.dataset.tool;
+    if (name.startsWith('add-jet-')) {
+      const type = name.replace('add-jet-', '');
+      addJet(type);
+      return;
+    }
+    tool = name;
+    document.querySelectorAll('.tool[data-tool]').forEach((x) => x.classList.remove('active'));
+    t.classList.add('active');
+    svg.style.cursor = name === 'select' ? 'default' : 'crosshair';
+  });
+});
+
+document.querySelectorAll('.tool[data-toggle]').forEach((t) => {
+  t.addEventListener('click', () => {
+    const k = t.dataset.toggle;
+    show[k] = !show[k];
+    t.classList.toggle('active', show[k]);
+    render();
+  });
+});
+
+function addJet(type) {
+  // 找一个空闲落点放下
+  const anchors = getAnchors().filter((a) => !isAnchorOccupied(a.id, null));
+  const spot = anchors.length
+    ? anchors[Math.floor(anchors.length / 2)]
+    : { x: 50, y: 50, id: null, kind: null };
+
+  const jet = {
+    id: uid('jet'),
+    type,
+    x: spot.x,
+    y: spot.y,
+    heading: 0,
+    anchorId: spot.id,
+    anchorKind: spot.kind,
+  };
+  if (spot.kind === 'catapult-start') {
+    const c = scene.catapults.find((x) => x.id === spot.id);
+    if (c) jet.heading = Math.round(Math.atan2(c.y2 - c.y1, c.x2 - c.x1) * 180 / Math.PI);
+  }
+  scene.aircraft.push(jet);
+  selected = { kind: 'aircraft', id: jet.id };
+  dirty = true;
+  render(); refreshInspector(); updateStats(); saveScene();
+  toast(`已放置 ${type} 型飞机`, 'ok');
+}
+
+document.getElementById('btnSave').onclick = () => saveScene();
+document.getElementById('btnUndo').onclick = () => undo();
+document.getElementById('btnRedo').onclick = () => redo();
+document.getElementById('btnReload').onclick = async () => {
+  if (dirty && !confirm('有未保存的改动，重新载入会丢弃它们。继续？')) return;
+  await loadScene();
+  toast('已从磁盘重新载入', 'ok');
+};
+document.getElementById('btnExport').onclick = () => {
+  const blob = new Blob([JSON.stringify(scene, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'fjj.scene.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+
+/* 快捷键 */
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Delete' || e.key === 'Backspace') {
+    if (document.activeElement.tagName === 'INPUT' ||
+        document.activeElement.tagName === 'SELECT') return;
+    if (!selected) return;
+    e.preventDefault();
+    if (selected.kind === 'aircraft') {
+      scene.aircraft = scene.aircraft.filter((x) => x.id !== selected.id);
+    } else if (selected.kind === 'point') {
+      scene.points = scene.points.filter((x) => x.id !== selected.id);
+    } else if (selected.kind === 'catapult') {
+      scene.catapults = scene.catapults.filter((x) => x.id !== selected.id);
+    } else if (selected.kind === 'area') {
+      scene.areas = scene.areas.filter((x) => x.id !== selected.id);
+    }
+    selected = null; dirty = true;
+    render(); refreshInspector(); updateStats(); saveScene();
+  }
+  if (e.key === 's' && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault(); saveScene();
+  }
+  // 撤销 / 重做
+  if (e.key === 'z' && (e.ctrlKey || e.metaKey) && !e.shiftKey) {
+    e.preventDefault(); undo(); return;
+  }
+  if ((e.key === 'y' && (e.ctrlKey || e.metaKey)) ||
+      (e.key === 'z' && (e.ctrlKey || e.metaKey) && e.shiftKey)) {
+    e.preventDefault(); redo(); return;
+  }
+  if (e.key === 'Escape') select(null, null);
+
+  // 方向键微调选中对象（按住 Shift 步长加大）
+  const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+  if (ARROWS[e.key] && selected &&
+      document.activeElement.tagName !== 'INPUT' &&
+      document.activeElement.tagName !== 'SELECT') {
+    e.preventDefault();
+    const step = e.shiftKey ? 1 : 0.2;
+    const [dx, dy] = ARROWS[e.key];
+    nudge(selected, dx * step, dy * step);
+  }
+});
+
+/* 方向键微调：只移动位置，飞机脱离原锚点后清空归属 */
+function nudge(sel, dx, dy) {
+  if (sel.kind === 'aircraft') {
+    const j = scene.aircraft.find((x) => x.id === sel.id);
+    if (!j) return;
+    j.x = round2(j.x + dx); j.y = round2(j.y + dy);
+    // 微调后若离开原落点，则解除归属
+    if (j.anchorId) {
+      const a = getAnchors().find((x) => x.id === j.anchorId);
+      if (!a || Math.hypot(a.x - j.x, a.y - j.y) > 0.25) {
+        j.anchorId = null; j.anchorKind = null;
+      }
+    }
+  } else if (sel.kind === 'point') {
+    const p = scene.points.find((x) => x.id === sel.id);
+    if (!p) return;
+    p.x = round2(p.x + dx); p.y = round2(p.y + dy);
+  } else if (sel.kind === 'catapult') {
+    const c = scene.catapults.find((x) => x.id === sel.id);
+    if (!c) return;
+    c.x1 = round2(c.x1 + dx); c.y1 = round2(c.y1 + dy);
+    c.x2 = round2(c.x2 + dx); c.y2 = round2(c.y2 + dy);
+  } else if (sel.kind === 'area') {
+    const a = scene.areas.find((x) => x.id === sel.id);
+    if (!a) return;
+    a.vertices = a.vertices.map((v) => ({ x: round2(v.x + dx), y: round2(v.y + dy) }));
+  }
+  dirty = true;
+  render();
+  refreshInspector();
+}
+
+/* 离开前提醒 */
+window.addEventListener('beforeunload', (e) => {
+  if (dirty) { e.preventDefault(); e.returnValue = ''; }
+});
+
+/* 启动 */
+bindEvents();
+requestAnimationFrame(() => {
+  loadScene();
+});
+/* 构建标记：用于确认浏览器加载的是最新文件 */
+document.getElementById('buildTag').textContent = 'build-fit-6';
+console.log('[editor] build-fitview-5 loaded');
+/* 窗口尺寸变化时重新适配视口 */
+let rzTimer = null;
+window.addEventListener('resize', () => {
+  clearTimeout(rzTimer);
+  rzTimer = setTimeout(() => { if (scene) render(); }, 120);
+});
+</script>
+</body>
+</html>
+

@@ -1,0 +1,1108 @@
+{
+  "format": "deck-scene",
+  "version": 4,
+  "deckPlans": [
+    {
+      "id": "plan-1",
+      "name": "布局 1",
+      "placements": []
+    }
+  ],
+  "aircraft": [],
+  "symbols": [
+    {
+      "id": "cross",
+      "svg": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjMuOSAwIDE4LjIgMjAuMjgiIGRhdGEtYW5jaG9yPSIxMyAxMyIgZGF0YS1zaXplPSIyMC4yOCI+CiAgPHRpdGxlPumVv+efrei+ueWNgeWtlzwvdGl0bGU+CiAgPHBhdGggZmlsbD0iI2NiZThmZiIgZD0iTTExLjk2IDBoMi4wOHYxMS45Nmg4LjA2djIuMDhoLTguMDZ2Ni4yNGgtMi4wOHYtNi4yNEgzLjl2LTIuMDhoOC4wNnoiLz4KPC9zdmc+DQo="
+    }
+  ],
+  "coordinateSpace": {
+    "width": 100,
+    "height": 100,
+    "origin": "top-left"
+  },
+  "deckOutline": [
+    {
+      "x": 4,
+      "y": 47
+    },
+    {
+      "x": 4.1,
+      "y": 40.8
+    },
+    {
+      "x": 9,
+      "y": 40.8
+    },
+    {
+      "x": 9.5,
+      "y": 38.9
+    },
+    {
+      "x": 12.2,
+      "y": 38.3
+    },
+    {
+      "x": 12.2,
+      "y": 37.4
+    },
+    {
+      "x": 13,
+      "y": 36.6
+    },
+    {
+      "x": 13.5,
+      "y": 34.2
+    },
+    {
+      "x": 29.1,
+      "y": 34.2
+    },
+    {
+      "x": 30.9,
+      "y": 33.5
+    },
+    {
+      "x": 33.9,
+      "y": 33.5
+    },
+    {
+      "x": 35,
+      "y": 34.1
+    },
+    {
+      "x": 36.3,
+      "y": 34.2
+    },
+    {
+      "x": 56.1,
+      "y": 34.2
+    },
+    {
+      "x": 60.7,
+      "y": 32.3
+    },
+    {
+      "x": 70.2,
+      "y": 32.3
+    },
+    {
+      "x": 74.2,
+      "y": 42.6
+    },
+    {
+      "x": 96,
+      "y": 45
+    },
+    {
+      "x": 96,
+      "y": 56.8
+    },
+    {
+      "x": 76.2,
+      "y": 59
+    },
+    {
+      "x": 71.9,
+      "y": 65.5
+    },
+    {
+      "x": 64.7,
+      "y": 65.5
+    },
+    {
+      "x": 63.7,
+      "y": 67.4
+    },
+    {
+      "x": 61.4,
+      "y": 67.4
+    },
+    {
+      "x": 60.2,
+      "y": 67.7
+    },
+    {
+      "x": 54.3,
+      "y": 67.7
+    },
+    {
+      "x": 53.3,
+      "y": 67.4
+    },
+    {
+      "x": 42.7,
+      "y": 67.4
+    },
+    {
+      "x": 42.4,
+      "y": 67
+    },
+    {
+      "x": 42.1,
+      "y": 67
+    },
+    {
+      "x": 40.1,
+      "y": 67
+    },
+    {
+      "x": 39.9,
+      "y": 67.4
+    },
+    {
+      "x": 29.9,
+      "y": 67.4
+    },
+    {
+      "x": 29.2,
+      "y": 67.7
+    },
+    {
+      "x": 23.2,
+      "y": 67.7
+    },
+    {
+      "x": 22.1,
+      "y": 67.4
+    },
+    {
+      "x": 13.5,
+      "y": 67.4
+    },
+    {
+      "x": 13,
+      "y": 65.1
+    },
+    {
+      "x": 11,
+      "y": 62.9
+    },
+    {
+      "x": 9.5,
+      "y": 62.9
+    },
+    {
+      "x": 9,
+      "y": 60.8
+    },
+    {
+      "x": 5.3,
+      "y": 60.8
+    }
+  ],
+  "tags": [
+    {
+      "id": "tag-zone1",
+      "name": "区域1"
+    },
+    {
+      "id": "tag-zone2",
+      "name": "区域2"
+    },
+    {
+      "id": "tag-zone3",
+      "name": "区域3"
+    }
+  ],
+  "units": [
+    {
+      "id": "A",
+      "name": "A 型",
+      "size": "large",
+      "locked": false,
+      "tags": [],
+      "symbol": "aircraft-A"
+    },
+    {
+      "id": "B",
+      "name": "B 型",
+      "size": "small",
+      "locked": false,
+      "tags": [],
+      "symbol": "aircraft-B"
+    }
+  ],
+  "points": [
+    {
+      "id": "P1-1",
+      "name": "P1-1",
+      "x": 47.06,
+      "y": 64.2,
+      "heading": 0,
+      "type": "slot",
+      "zone": "P1",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "P1-2",
+      "name": "P1-2",
+      "x": 50.1,
+      "y": 60.99,
+      "heading": 0,
+      "type": "slot",
+      "zone": "P1",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "P1-3",
+      "name": "P1-3",
+      "x": 53.18,
+      "y": 52.12,
+      "heading": 0,
+      "type": "slot",
+      "zone": "P1",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "P1-4",
+      "name": "P1-4",
+      "x": 56.81,
+      "y": 53.03,
+      "heading": 0,
+      "type": "slot",
+      "zone": "P1",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "P1-10",
+      "name": "P1-10",
+      "x": 80.5,
+      "y": 55.5,
+      "heading": 0,
+      "type": "slot",
+      "zone": "P1",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "P1-9",
+      "name": "P1-9",
+      "x": 80.7,
+      "y": 51.7,
+      "heading": 0,
+      "type": "slot",
+      "zone": "P1",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "P1-8",
+      "name": "P1-8",
+      "x": 88.75,
+      "y": 51.7,
+      "heading": 0,
+      "type": "slot",
+      "zone": "P1",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "P1-6",
+      "name": "P1-6",
+      "x": 87.2,
+      "y": 47.9,
+      "heading": 0,
+      "type": "slot",
+      "zone": "P1",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "P1-7",
+      "name": "P1-7",
+      "x": 87.3,
+      "y": 44.4,
+      "heading": 0,
+      "type": "slot",
+      "zone": "P1",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "P1-5",
+      "name": "P1-5",
+      "x": 93.6,
+      "y": 44.5,
+      "heading": 0,
+      "type": "slot",
+      "zone": "P1",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "P1-11",
+      "name": "P1-11",
+      "x": 63.3,
+      "y": 53.68,
+      "heading": 0,
+      "type": "slot",
+      "zone": "P1",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "P1-12",
+      "name": "P1-12",
+      "x": 44.2,
+      "y": 55.06,
+      "heading": 0,
+      "type": "slot",
+      "zone": "P1",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "P2-1",
+      "name": "P2-1",
+      "x": 15.5,
+      "y": 60.8,
+      "heading": 0,
+      "type": "slot",
+      "zone": "P2",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "P2-2",
+      "name": "P2-2",
+      "x": 22.52,
+      "y": 58.28,
+      "heading": 0,
+      "type": "slot",
+      "zone": "P2",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "P2-3",
+      "name": "P2-3",
+      "x": 31.01,
+      "y": 63.33,
+      "heading": 270,
+      "type": "slot",
+      "zone": "P2",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "P3-3",
+      "name": "P3-3",
+      "x": 17,
+      "y": 45.5,
+      "heading": 0,
+      "type": "slot",
+      "zone": "P3",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "P3-2",
+      "name": "P3-2",
+      "x": 22.5,
+      "y": 45.5,
+      "heading": 0,
+      "type": "slot",
+      "zone": "P3",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "P3-1",
+      "name": "P3-1",
+      "x": 29.5,
+      "y": 45.5,
+      "heading": 0,
+      "type": "slot",
+      "zone": "P3",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "H1",
+      "name": "H1",
+      "x": 10.4,
+      "y": 48.6,
+      "heading": 0,
+      "type": "helipad",
+      "zone": "H",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "H2",
+      "name": "H2",
+      "x": 24,
+      "y": 52.6,
+      "heading": 0,
+      "type": "helipad",
+      "zone": "H",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "H3",
+      "name": "H3",
+      "x": 41,
+      "y": 43.2,
+      "heading": 0,
+      "type": "helipad",
+      "zone": "H",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "H4",
+      "name": "H4",
+      "x": 36.3,
+      "y": 48.02,
+      "heading": 0,
+      "type": "helipad",
+      "zone": "H",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "H5",
+      "name": "H5",
+      "x": 69,
+      "y": 39.8,
+      "heading": 0,
+      "type": "helipad",
+      "zone": "H",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "T1",
+      "name": "T1",
+      "x": 62.5,
+      "y": 49.2,
+      "heading": 0,
+      "type": "transfer",
+      "zone": "T",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "T2",
+      "name": "T2",
+      "x": 60.91,
+      "y": 45.95,
+      "heading": 0,
+      "type": "transfer",
+      "zone": "T",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "T3",
+      "name": "T3",
+      "x": 33,
+      "y": 43.2,
+      "heading": 0,
+      "type": "transfer",
+      "zone": "T",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "CHG-1",
+      "name": "充电 1",
+      "x": 28,
+      "y": 42.6,
+      "heading": 0,
+      "type": "charger",
+      "zone": "CHG",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "CHG-2",
+      "name": "充电 2",
+      "x": 13.6,
+      "y": 45.3,
+      "heading": 0,
+      "type": "charger",
+      "zone": "CHG",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "CHG-3",
+      "name": "充电 3",
+      "x": 16.8,
+      "y": 55.6,
+      "heading": 0,
+      "type": "charger",
+      "zone": "CHG",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "CHG-4",
+      "name": "充电 4",
+      "x": 27.6,
+      "y": 59.3,
+      "heading": 0,
+      "type": "charger",
+      "zone": "CHG",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "CHG-5",
+      "name": "充电 5",
+      "x": 50.6,
+      "y": 55.6,
+      "heading": 0,
+      "type": "charger",
+      "zone": "CHG",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "CHG-6",
+      "name": "充电 6",
+      "x": 61,
+      "y": 49.2,
+      "heading": 0,
+      "type": "charger",
+      "zone": "CHG",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "CHG-7",
+      "name": "充电 7",
+      "x": 66,
+      "y": 57.9,
+      "heading": 0,
+      "type": "charger",
+      "zone": "CHG",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "CHG-8",
+      "name": "充电 8",
+      "x": 92.4,
+      "y": 47.4,
+      "heading": 0,
+      "type": "charger",
+      "zone": "CHG",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null
+    },
+    {
+      "id": "FUEL-1",
+      "name": "油口 1",
+      "x": 28.4,
+      "y": 33.75,
+      "heading": 0,
+      "type": "fuel",
+      "zone": "FUEL",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null,
+      "outward": 0
+    },
+    {
+      "id": "FUEL-2",
+      "name": "油口 2",
+      "x": 15.53,
+      "y": 33.75,
+      "heading": 0,
+      "type": "fuel",
+      "zone": "FUEL",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null,
+      "outward": 0
+    },
+    {
+      "id": "FUEL-3",
+      "name": "油口 3",
+      "x": 15,
+      "y": 67.85,
+      "heading": 0,
+      "type": "fuel",
+      "zone": "FUEL",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null,
+      "outward": -180
+    },
+    {
+      "id": "FUEL-4",
+      "name": "油口 4",
+      "x": 28.4,
+      "y": 68.15,
+      "heading": 0,
+      "type": "fuel",
+      "zone": "FUEL",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null,
+      "outward": -180
+    },
+    {
+      "id": "FUEL-5",
+      "name": "油口 5",
+      "x": 52.38,
+      "y": 67.85,
+      "heading": 0,
+      "type": "fuel",
+      "zone": "FUEL",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null,
+      "outward": -180
+    },
+    {
+      "id": "FUEL-6",
+      "name": "油口 6",
+      "x": 72.57,
+      "y": 65.3,
+      "heading": 0,
+      "type": "fuel",
+      "zone": "FUEL",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null,
+      "outward": 123.5
+    },
+    {
+      "id": "FUEL-7",
+      "name": "油口 7",
+      "x": 91.69,
+      "y": 57.73,
+      "heading": 0,
+      "type": "fuel",
+      "zone": "FUEL",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null,
+      "outward": 173.7
+    },
+    {
+      "id": "FUEL-8",
+      "name": "油口 8",
+      "x": 86.15,
+      "y": 58.35,
+      "heading": 0,
+      "type": "fuel",
+      "zone": "FUEL",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null,
+      "outward": 173.7
+    },
+    {
+      "id": "FUEL-9",
+      "name": "油口 9",
+      "x": 80.61,
+      "y": 58.96,
+      "heading": 0,
+      "type": "fuel",
+      "zone": "FUEL",
+      "symbol": "cross",
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "custom": "",
+      "note": "",
+      "allowedTypes": null,
+      "outward": 173.7
+    }
+  ],
+  "areas": [
+    {
+      "id": "AREA-LANDING",
+      "name": "降落区",
+      "kind": "landing",
+      "vertices": [
+        {
+          "x": 6.9,
+          "y": 43.27
+        },
+        {
+          "x": 70.11,
+          "y": 35.19
+        },
+        {
+          "x": 73.11,
+          "y": 41.39
+        },
+        {
+          "x": 9.58,
+          "y": 50.87
+        }
+      ],
+      "solid": false,
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "blockedTags": []
+    },
+    {
+      "id": "AREA-ISLAND",
+      "name": "舰岛",
+      "kind": "island",
+      "vertices": [
+        {
+          "x": 37.7,
+          "y": 61.2
+        },
+        {
+          "x": 43.5,
+          "y": 61.2
+        },
+        {
+          "x": 43.5,
+          "y": 66.5
+        },
+        {
+          "x": 37.7,
+          "y": 66.5
+        }
+      ],
+      "solid": true,
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "blockedTags": []
+    },
+    {
+      "id": "AREA-LIFT-1",
+      "name": "E1",
+      "kind": "lift",
+      "vertices": [
+        {
+          "x": 21.14,
+          "y": 62.68
+        },
+        {
+          "x": 26.94,
+          "y": 62.68
+        },
+        {
+          "x": 26.98,
+          "y": 64.98
+        },
+        {
+          "x": 26.94,
+          "y": 67.34
+        },
+        {
+          "x": 21.14,
+          "y": 67.34
+        }
+      ],
+      "solid": false,
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "blockedTags": []
+    },
+    {
+      "id": "AREA-LIFT-2",
+      "name": "E2",
+      "kind": "lift",
+      "vertices": [
+        {
+          "x": 62.6,
+          "y": 61
+        },
+        {
+          "x": 68.4,
+          "y": 61
+        },
+        {
+          "x": 68.4,
+          "y": 66.6
+        },
+        {
+          "x": 62.6,
+          "y": 66.6
+        }
+      ],
+      "solid": false,
+      "hidden": false,
+      "locked": false,
+      "tags": [],
+      "blockedTags": []
+    }
+  ],
+  "routes": [],
+  "motions": [
+    {
+      "tag": "motion-1",
+      "reverse": false,
+      "radius": 30,
+      "width": 2,
+      "length": 5,
+      "sweep": 10,
+      "speed": 6,
+      "reverseSpeed": 3
+    }
+  ],
+  "groups": [],
+  "constraints": [
+    {
+      "number": 1,
+      "enabled": true,
+      "mode": "Hard",
+      "weight": 1,
+      "expression": "aircraft.anchorType in ['slot','transfer','catapult-start']"
+    }
+  ],
+  "constraintSerial": 1,
+  "constraintAliases": [],
+  "modelRevision": 5,
+  "activePlan": "plan-1",
+  "mapName": "福建舰",
+  "catapults": [
+    {
+      "id": "C3",
+      "name": "C3",
+      "x1": 44.66,
+      "y1": 35.49,
+      "x2": 70.68,
+      "y2": 35.51,
+      "cooldown_s": 40,
+      "separation_s": 40,
+      "hidden": false,
+      "locked": false
+    },
+    {
+      "id": "C2",
+      "name": "C2",
+      "x1": 67.6,
+      "y1": 45.73,
+      "x2": 95.1,
+      "y2": 45.73,
+      "cooldown_s": 40,
+      "separation_s": 40,
+      "hidden": false,
+      "locked": false
+    },
+    {
+      "id": "C1",
+      "name": "C1",
+      "x1": 68,
+      "y1": 54.23,
+      "x2": 95.5,
+      "y2": 54.23,
+      "cooldown_s": 40,
+      "separation_s": 40,
+      "hidden": false,
+      "locked": false
+    }
+  ]
+}

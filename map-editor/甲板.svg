@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="496" viewBox="0 0 800 496"><title>福建舰</title><polygon points="32,233.12 32.8,202.368 72,202.368 76,192.944 97.6,189.968 97.6,185.504 104,181.53600000000003 108,169.632 232.8,169.632 247.2,166.16 271.2,166.16 280,169.13600000000002 290.4,169.632 448.8,169.632 485.6,160.208 561.6,160.208 593.6,211.29600000000002 768,223.2 768,281.728 609.6,292.64 575.2,324.88 517.6,324.88 509.6,334.30400000000003 491.2,334.30400000000003 481.6,335.79200000000003 434.4,335.79200000000003 426.4,334.30400000000003 341.6,334.30400000000003 339.2,332.32 336.8,332.32 320.8,332.32 319.2,334.30400000000003 239.2,334.30400000000003 233.6,335.79200000000003 185.6,335.79200000000003 176.8,334.30400000000003 108,334.30400000000003 104,322.89599999999996 88,311.984 76,311.984 72,301.568 42.4,301.568" id="deck-outline" fill="#16344d" stroke="#72bbeb" stroke-width="2"/><g id="areas"><g id="area-model-mark-landing" opacity="1"><title>着舰跑道</title><polygon points="35.2,240.06399999999996 560.8,168.14399999999998 565.6,168.64 577.6,187.488 587.2,206.336 42.4,282.224" fill="#5489c936" stroke="#8fb7e2" stroke-width="1.3"/></g><g id="area-model-mark-launch-1" opacity="1"><title>起飞区 1</title><polygon points="265.356776,200.88 584,196.41600000000003 574.4,181.04 561.6,162.688 485.6,162.688 449.6,172.112 265.356768,173.6" fill="#c999402d" stroke="#dec187" stroke-width="1.3"/></g><g id="area-model-mark-launch-2" opacity="1"><title>起飞区 2</title><polygon points="468.71439200000003,243.04 768,243.04 768,223.2 592.712848,213.28 468.714344,213.28" fill="#c999402d" stroke="#dec187" stroke-width="1.3"/></g><g id="area-model-mark-launch-3" opacity="1"><title>起飞区 3</title><polygon points="473.67419200000006,295.12 768,280.24 768,265.36 473.67419200000006,265.36" fill="#c999402d" stroke="#dec187" stroke-width="1.3"/></g><g id="area-model-zone-0" opacity="1"><title>舰岛</title><polygon points="386.6399094197128,286.688 393.0399094197128,286.688 397.0399094197128,290.656 397.0399094197128,331.824 393.83990941971274,337.28 381.83990941971274,337.28 377.83990941971274,330.336 377.0399094197128,331.328 306.63990941971275,330.83200000000005 299.43990941971276,325.376 299.43990941971276,306.528 307.43990941971276,300.576 370.6399094197128,300.576" fill="#274e65" stroke="#d2edff"/><polygon points="386.6399094197128,286.688 393.0399094197128,286.688 397.0399094197128,290.656 397.0399094197128,331.824 393.83990941971274,336.28799999999995 382.6399094197128,336.28799999999995 378.6399094197128,329.84 366.6399094197128,329.84 365.0399094197128,326.86400000000003 363.43990941971276,327.36 361.83990941971274,329.84 331.43990941971276,329.84 331.43990941971276,328.84799999999996 326.63990941971275,327.856 318.63990941971275,329.84 310.63990941971275,322.89599999999996 312.2399094197128,319.92 312.2399094197128,311.984 310.63990941971275,309.50399999999996 318.63990941971275,302.56 326.63990941971275,304.048 331.43990941971276,303.05600000000004 331.43990941971276,301.568 369.0399094197128,302.06399999999996" fill="#376078" stroke="#8fc2df"/><polygon points="331.43990941971276,303.05600000000004 353.83990941971274,303.05600000000004 353.83990941971274,303.552 363.43990941971276,303.552 366.6399094197128,305.04 371.43990941971276,304.544 371.43990941971276,306.032 378.6399094197128,312.48 379.43990941971276,311.984 379.43990941971276,318.928 371.43990941971276,325.872 372.2399094197128,326.86400000000003 353.83990941971274,328.35200000000003 353.83990941971274,328.84799999999996 331.43990941971276,328.84799999999996 326.63990941971275,327.856 321.83990941971274,328.35200000000003 320.2399094197128,327.36 312.2399094197128,320.91200000000003 312.2399094197128,311.488 321.83990941971274,303.552 326.63990941971275,304.048" fill="#48758a" stroke="#8fc2df"/><polygon points="300.076344,307.52 300.0763654197128,327.36 307.51625341971277,332.32 354.63568541971273,332.32 376.9554134197128,332.32 381.83990941971274,334.30400000000003 394.6399094197128,334.30400000000003 396.7951654197128,332.32 396.7951654197128,300.08 396.7951654197128,290.16 394.3151974197128,285.2 386.87529341971276,285.2 370.1355465768676,300.08 309.9961894197128,300.08" fill="none" stroke="#8fc2df" stroke-width="1"/></g><g id="area-model-zone-1" opacity="1"><title>C1</title><polygon points="458.7943744289191,270.32 471.1200304289192,270.81600000000003 471.1200304289192,292.144 459.1200304289192,292.144" fill="#4d8ed312" stroke="#5376a2" stroke-width="1.3"/></g><g id="area-model-zone-2" opacity="1"><title>C3</title><polygon points="252,171.616 252,192.944 264,192.944 264,171.616" fill="#4d8ed312" stroke="#5376a2" stroke-width="1.3"/></g><g id="area-model-zone-3" opacity="1"><title>C2</title><polygon points="458.4,221.71200000000002 470.4,221.71200000000002 470.4,242.54399999999998 458.4,242.54399999999998" fill="#4d8ed312" stroke="#5376a2" stroke-width="1.3"/></g><g id="area-model-lift-1" opacity="1"><title>后升降机</title><polygon points="188,303.552 231.2,303.552 232,333.80799999999994 187.2,333.80799999999994" fill="#2f788866" stroke="#80e6dd" stroke-width="1.3"/></g><g id="area-model-lift-2" opacity="1"><title>前升降机</title><polygon points="436,303.552 480,303.552 480.8,333.80799999999994 435.2,333.80799999999994" fill="#2f788866" stroke="#80e6dd" stroke-width="1.3"/></g></g><g id="points"><g id="point-model-mark-heli-1" transform="translate(89.27900800000002 250.48) rotate(90)" opacity="1"><title>直升机位 1</title><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 76" data-anchor="24 53" data-size="40.15" x="-12.678947368421053" y="-27.999342105263157" width="25.357894736842105" height="40.15">
+  <title>直升机点位</title>
+  <g fill="none" stroke="#e1c571" stroke-width="2.6" stroke-linecap="square">
+    <circle cx="24" cy="53" r="15" pathLength="132" stroke-dasharray="6 5" opacity=".75"/>
+    <g transform="translate(0 30)">
+      <circle cx="24" cy="23" r="8.5"/>
+      <path d="M20 20h8m-8 6h8m-4-6v6"/>
+    </g>
+    <path d="M20 27h8m-4 0V3" transform="translate(0 -1.0969799903797366) translate(0.3428154004025963 0.8227334235453299) translate(0.20568672941722355 0.8912934960144625) translate(-0.06856433549268814 6.033380531651726) "/>
+  </g>
+</svg></g><g id="point-model-mark-heli-2" transform="translate(327.356024 193.44) rotate(90)" opacity="1"><title>直升机位 2</title><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 76" data-anchor="24 53" data-size="40.15" x="-12.678947368421053" y="-27.999342105263157" width="25.357894736842105" height="40.15">
+  <title>直升机点位</title>
+  <g fill="none" stroke="#e1c571" stroke-width="2.6" stroke-linecap="square">
+    <circle cx="24" cy="53" r="15" pathLength="132" stroke-dasharray="6 5" opacity=".75"/>
+    <g transform="translate(0 30)">
+      <circle cx="24" cy="23" r="8.5"/>
+      <path d="M20 20h8m-8 6h8m-4-6v6"/>
+    </g>
+    <path d="M20 27h8m-4 0V3" transform="translate(0 -1.0969799903797366) translate(0.3428154004025963 0.8227334235453299) translate(0.20568672941722355 0.8912934960144625) translate(-0.06856433549268814 6.033380531651726) "/>
+  </g>
+</svg></g><g id="point-model-mark-heli-3" transform="translate(433.994728 193.44) rotate(91.6)" opacity="1"><title>直升机位 3</title><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 76" data-anchor="24 53" data-size="40.15" x="-12.678947368421053" y="-27.999342105263157" width="25.357894736842105" height="40.15">
+  <title>直升机点位</title>
+  <g fill="none" stroke="#e1c571" stroke-width="2.6" stroke-linecap="square">
+    <circle cx="24" cy="53" r="15" pathLength="132" stroke-dasharray="6 5" opacity=".75"/>
+    <g transform="translate(0 30)">
+      <circle cx="24" cy="23" r="8.5"/>
+      <path d="M20 20h8m-8 6h8m-4-6v6"/>
+    </g>
+    <path d="M20 27h8m-4 0V3" transform="translate(0 -1.0969799903797366) translate(0.3428154004025963 0.8227334235453299) translate(0.20568672941722355 0.8912934960144625) translate(-0.06856433549268814 6.033380531651726) "/>
+  </g>
+</svg></g><g id="point-model-mark-heli-4" transform="translate(538.15172 190.96) rotate(90)" opacity="1"><title>直升机位 4</title><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 76" data-anchor="24 53" data-size="40.15" x="-12.678947368421053" y="-27.999342105263157" width="25.357894736842105" height="40.15">
+  <title>直升机点位</title>
+  <g fill="none" stroke="#e1c571" stroke-width="2.6" stroke-linecap="square">
+    <circle cx="24" cy="53" r="15" pathLength="132" stroke-dasharray="6 5" opacity=".75"/>
+    <g transform="translate(0 30)">
+      <circle cx="24" cy="23" r="8.5"/>
+      <path d="M20 20h8m-8 6h8m-4-6v6"/>
+    </g>
+    <path d="M20 27h8m-4 0V3" transform="translate(0 -1.0969799903797366) translate(0.3428154004025963 0.8227334235453299) translate(0.20568672941722355 0.8912934960144625) translate(-0.06856433549268814 6.033380531651726) "/>
+  </g>
+</svg></g><g id="point-model-mark-heli-5" transform="translate(674.551768 255.44) rotate(90)" opacity="1"><title>直升机位 5</title><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 76" data-anchor="24 53" data-size="40.15" x="-12.678947368421053" y="-27.999342105263157" width="25.357894736842105" height="40.15">
+  <title>直升机点位</title>
+  <g fill="none" stroke="#e1c571" stroke-width="2.6" stroke-linecap="square">
+    <circle cx="24" cy="53" r="15" pathLength="132" stroke-dasharray="6 5" opacity=".75"/>
+    <g transform="translate(0 30)">
+      <circle cx="24" cy="23" r="8.5"/>
+      <path d="M20 20h8m-8 6h8m-4-6v6"/>
+    </g>
+    <path d="M20 27h8m-4 0V3" transform="translate(0 -1.0969799903797366) translate(0.3428154004025963 0.8227334235453299) translate(0.20568672941722355 0.8912934960144625) translate(-0.06856433549268814 6.033380531651726) "/>
+  </g>
+</svg></g><g id="point-p1" transform="translate(448 322.4) rotate(0)" opacity="1"><title>点位 01</title><svg xmlns="http://www.w3.org/2000/svg" viewBox="3.9 0 18.2 20.28" data-anchor="13 13" data-size="14.6016" x="-6.552" y="-9.36" width="13.104" height="14.6016">
+  <title>长短边十字</title>
+  <path fill="none" stroke="#ffffff" stroke-width="1.104" stroke-linecap="square" d="M13 .69V19.59M4.59 13H25.41"/>
+</svg></g><g id="point-p2" transform="translate(466.231904 322.4) rotate(0)" opacity="1"><title>点位 02</title><svg xmlns="http://www.w3.org/2000/svg" viewBox="3.9 0 18.2 20.28" data-anchor="13 13" data-size="14.6016" x="-6.552" y="-9.36" width="13.104" height="14.6016">
+  <title>长短边十字</title>
+  <path fill="none" stroke="#ffffff" stroke-width="1.104" stroke-linecap="square" d="M13 .69V19.59M4.59 13H25.41"/>
+</svg></g><g id="point-p3" transform="translate(409.1928879999999 319.92) rotate(0)" opacity="1"><title>点位 03</title><svg xmlns="http://www.w3.org/2000/svg" viewBox="3.9 0 18.2 20.28" data-anchor="13 13" data-size="14.6016" x="-6.552" y="-9.36" width="13.104" height="14.6016">
+  <title>长短边十字</title>
+  <path fill="none" stroke="#ffffff" stroke-width="1.104" stroke-linecap="square" d="M13 .69V19.59M4.59 13H25.41"/>
+</svg></g><g id="point-p4" transform="translate(218.237584 186) rotate(103.4)" opacity="1"><title>点位 04</title><svg xmlns="http://www.w3.org/2000/svg" viewBox="3.9 0 18.2 20.28" data-anchor="13 13" data-size="14.6016" x="-6.552" y="-9.36" width="13.104" height="14.6016">
+  <title>长短边十字</title>
+  <path fill="none" stroke="#ffffff" stroke-width="1.104" stroke-linecap="square" d="M13 .69V19.59M4.59 13H25.41"/>
+</svg></g><g id="point-p5" transform="translate(190.95788000000002 186) rotate(158.7)" opacity="1"><title>点位 05</title><svg xmlns="http://www.w3.org/2000/svg" viewBox="3.9 0 18.2 20.28" data-anchor="13 13" data-size="14.6016" x="-6.552" y="-9.36" width="13.104" height="14.6016">
+  <title>长短边十字</title>
+  <path fill="none" stroke="#ffffff" stroke-width="1.104" stroke-linecap="square" d="M13 .69V19.59M4.59 13H25.41"/>
+</svg></g><g id="point-p6" transform="translate(163.678184 188.48) rotate(164.4)" opacity="1"><title>点位 06</title><svg xmlns="http://www.w3.org/2000/svg" viewBox="3.9 0 18.2 20.28" data-anchor="13 13" data-size="14.6016" x="-6.552" y="-9.36" width="13.104" height="14.6016">
+  <title>长短边十字</title>
+  <path fill="none" stroke="#ffffff" stroke-width="1.104" stroke-linecap="square" d="M13 .69V19.59M4.59 13H25.41"/>
+</svg></g><g id="point-p7" transform="translate(133.918512 190.96) rotate(159.5)" opacity="1"><title>点位 07</title><svg xmlns="http://www.w3.org/2000/svg" viewBox="3.9 0 18.2 20.28" data-anchor="13 13" data-size="14.6016" x="-6.552" y="-9.36" width="13.104" height="14.6016">
+  <title>长短边十字</title>
+  <path fill="none" stroke="#ffffff" stroke-width="1.104" stroke-linecap="square" d="M13 .69V19.59M4.59 13H25.41"/>
+</svg></g><g id="point-p8" transform="translate(91.75899199999999 213.28) rotate(92.9)" opacity="1"><title>点位 08</title><svg xmlns="http://www.w3.org/2000/svg" viewBox="3.9 0 18.2 20.28" data-anchor="13 13" data-size="14.6016" x="-6.552" y="-9.36" width="13.104" height="14.6016">
+  <title>长短边十字</title>
+  <path fill="none" stroke="#ffffff" stroke-width="1.104" stroke-linecap="square" d="M13 .69V19.59M4.59 13H25.41"/>
+</svg></g><g id="point-p9" transform="translate(49.59924 233.12) rotate(88.3)" opacity="1"><title>点位 09</title><svg xmlns="http://www.w3.org/2000/svg" viewBox="3.9 0 18.2 20.28" data-anchor="13 13" data-size="14.6016" x="-6.552" y="-9.36" width="13.104" height="14.6016">
+  <title>长短边十字</title>
+  <path fill="none" stroke="#ffffff" stroke-width="1.104" stroke-linecap="square" d="M13 .69V19.59M4.59 13H25.41"/>
+</svg></g><g id="point-p10" transform="translate(49.599448 257.92) rotate(88.6)" opacity="1"><title>点位 10</title><svg xmlns="http://www.w3.org/2000/svg" viewBox="3.9 0 18.2 20.28" data-anchor="13 13" data-size="14.6016" x="-6.552" y="-9.36" width="13.104" height="14.6016">
+  <title>长短边十字</title>
+  <path fill="none" stroke="#ffffff" stroke-width="1.104" stroke-linecap="square" d="M13 .69V19.59M4.59 13H25.41"/>
+</svg></g><g id="point-p11" transform="translate(49.599448 282.72) rotate(89.1)" opacity="1"><title>点位 11</title><svg xmlns="http://www.w3.org/2000/svg" viewBox="3.9 0 18.2 20.28" data-anchor="13 13" data-size="14.6016" x="-6.552" y="-9.36" width="13.104" height="14.6016">
+  <title>长短边十字</title>
+  <path fill="none" stroke="#ffffff" stroke-width="1.104" stroke-linecap="square" d="M13 .69V19.59M4.59 13H25.41"/>
+</svg></g><g id="point-p12" transform="translate(84.31908 300.08) rotate(63.7)" opacity="1"><title>点位 12</title><svg xmlns="http://www.w3.org/2000/svg" viewBox="3.9 0 18.2 20.28" data-anchor="13 13" data-size="14.6016" x="-6.552" y="-9.36" width="13.104" height="14.6016">
+  <title>长短边十字</title>
+  <path fill="none" stroke="#ffffff" stroke-width="1.104" stroke-linecap="square" d="M13 .69V19.59M4.59 13H25.41"/>
+</svg></g><g id="point-p13" transform="translate(114.07875199999998 312.48) rotate(34)" opacity="1"><title>点位 13</title><svg xmlns="http://www.w3.org/2000/svg" viewBox="3.9 0 18.2 20.28" data-anchor="13 13" data-size="14.6016" x="-6.552" y="-9.36" width="13.104" height="14.6016">
+  <title>长短边十字</title>
+  <path fill="none" stroke="#ffffff" stroke-width="1.104" stroke-linecap="square" d="M13 .69V19.59M4.59 13H25.41"/>
+</svg></g><g id="point-p14" transform="translate(136.398504 319.92) rotate(15.9)" opacity="1"><title>点位 14</title><svg xmlns="http://www.w3.org/2000/svg" viewBox="3.9 0 18.2 20.28" data-anchor="13 13" data-size="14.6016" x="-6.552" y="-9.36" width="13.104" height="14.6016">
+  <title>长短边十字</title>
+  <path fill="none" stroke="#ffffff" stroke-width="1.104" stroke-linecap="square" d="M13 .69V19.59M4.59 13H25.41"/>
+</svg></g><g id="point-p15" transform="translate(163.678208 322.4) rotate(4.1)" opacity="1"><title>点位 15</title><svg xmlns="http://www.w3.org/2000/svg" viewBox="3.9 0 18.2 20.28" data-anchor="13 13" data-size="14.6016" x="-6.552" y="-9.36" width="13.104" height="14.6016">
+  <title>长短边十字</title>
+  <path fill="none" stroke="#ffffff" stroke-width="1.104" stroke-linecap="square" d="M13 .69V19.59M4.59 13H25.41"/>
+</svg></g><g id="point-p16" transform="translate(198.396552 322.4) rotate(0)" opacity="1"><title>点位 16</title><svg xmlns="http://www.w3.org/2000/svg" viewBox="3.9 0 18.2 20.28" data-anchor="13 13" data-size="14.6016" x="-6.552" y="-9.36" width="13.104" height="14.6016">
+  <title>长短边十字</title>
+  <path fill="none" stroke="#ffffff" stroke-width="1.104" stroke-linecap="square" d="M13 .69V19.59M4.59 13H25.41"/>
+</svg></g><g id="point-p17" transform="translate(220.71616000000003 322.4) rotate(0)" opacity="1"><title>点位 17</title><svg xmlns="http://www.w3.org/2000/svg" viewBox="3.9 0 18.2 20.28" data-anchor="13 13" data-size="14.6016" x="-6.552" y="-9.36" width="13.104" height="14.6016">
+  <title>长短边十字</title>
+  <path fill="none" stroke="#ffffff" stroke-width="1.104" stroke-linecap="square" d="M13 .69V19.59M4.59 13H25.41"/>
+</svg></g><g id="point-p18" transform="translate(247.995688 322.4) rotate(0)" opacity="1"><title>点位 18</title><svg xmlns="http://www.w3.org/2000/svg" viewBox="3.9 0 18.2 20.28" data-anchor="13 13" data-size="14.6016" x="-6.552" y="-9.36" width="13.104" height="14.6016">
+  <title>长短边十字</title>
+  <path fill="none" stroke="#ffffff" stroke-width="1.104" stroke-linecap="square" d="M13 .69V19.59M4.59 13H25.41"/>
+</svg></g><g id="point-p19" transform="translate(275.275752 322.4) rotate(0)" opacity="1"><title>点位 19</title><svg xmlns="http://www.w3.org/2000/svg" viewBox="3.9 0 18.2 20.28" data-anchor="13 13" data-size="14.6016" x="-6.552" y="-9.36" width="13.104" height="14.6016">
+  <title>长短边十字</title>
+  <path fill="none" stroke="#ffffff" stroke-width="1.104" stroke-linecap="square" d="M13 .69V19.59M4.59 13H25.41"/>
+</svg></g><g id="point-p20" transform="translate(250.476152 230.64) rotate(80.2)" opacity="1"><title>阻拦索降落点</title><svg xmlns="http://www.w3.org/2000/svg" viewBox="3.9 0 18.2 20.28" data-anchor="13 13" data-size="14.6016" x="-6.552" y="-9.36" width="13.104" height="14.6016">
+  <title>长短边十字</title>
+  <path fill="none" stroke="#ffffff" stroke-width="1.104" stroke-linecap="square" d="M13 .69V19.59M4.59 13H25.41"/>
+</svg></g></g><g fill="#e4f3ff" font-family="sans-serif" font-size="11" stroke="#102237" stroke-width="2" paint-order="stroke"><text x="394.79999999999995" y="208.81600000000003" text-anchor="middle">着舰跑道</text><text x="455.1305062857143" y="178.48914285714284" text-anchor="middle">起飞区 1</text><text x="613.2283168" y="227.16800000000003" text-anchor="middle">起飞区 2</text><text x="620.837096" y="276.52" text-anchor="middle">起飞区 3</text><text x="361.96054311524426" y="313.82628571428563" text-anchor="middle">舰岛</text><text x="465.0386164289191" y="281.356" text-anchor="middle">C1</text><text x="258" y="182.28" text-anchor="middle">C3</text><text x="464.4" y="232.12800000000004" text-anchor="middle">C2</text><text x="209.60000000000002" y="318.68" text-anchor="middle">后升降机</text><text x="458" y="318.68" text-anchor="middle">前升降机</text><text x="99.27900800000002" y="242.48" text-anchor="start">直升机位 1</text><text x="337.356024" y="185.44" text-anchor="start">直升机位 2</text><text x="443.994728" y="185.44" text-anchor="start">直升机位 3</text><text x="548.15172" y="182.96" text-anchor="start">直升机位 4</text><text x="684.551768" y="247.44" text-anchor="start">直升机位 5</text><text x="458" y="314.4" text-anchor="start">点位 01</text><text x="476.231904" y="314.4" text-anchor="start">点位 02</text><text x="419.1928879999999" y="311.92" text-anchor="start">点位 03</text><text x="228.237584" y="178" text-anchor="start">点位 04</text><text x="200.95788000000002" y="178" text-anchor="start">点位 05</text><text x="173.678184" y="180.48" text-anchor="start">点位 06</text><text x="143.918512" y="182.96" text-anchor="start">点位 07</text><text x="101.75899199999999" y="205.28" text-anchor="start">点位 08</text><text x="59.59924" y="225.12" text-anchor="start">点位 09</text><text x="59.599448" y="249.92000000000002" text-anchor="start">点位 10</text><text x="59.599448" y="274.72" text-anchor="start">点位 11</text><text x="94.31908" y="292.08" text-anchor="start">点位 12</text><text x="124.07875199999998" y="304.48" text-anchor="start">点位 13</text><text x="146.398504" y="311.92" text-anchor="start">点位 14</text><text x="173.678208" y="314.4" text-anchor="start">点位 15</text><text x="208.396552" y="314.4" text-anchor="start">点位 16</text><text x="230.71616000000003" y="314.4" text-anchor="start">点位 17</text><text x="257.995688" y="314.4" text-anchor="start">点位 18</text><text x="285.275752" y="314.4" text-anchor="start">点位 19</text><text x="260.476152" y="222.64" text-anchor="start">阻拦索降落点</text></g></svg>
