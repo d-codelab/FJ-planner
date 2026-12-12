@@ -5,6 +5,7 @@
 通过 TASK_TYPE 选择 T1/T2/T3 的顶层任务。
 """
 
+import copy
 import os
 import sys
 import time
@@ -63,6 +64,9 @@ def main():
         raise SystemExit('TASK_TYPE must be T1/T2/T3')
 
     state = scenario.build_state()
+    # 规划会就地修改资源时间轴；在套用任务初始状态前留一份名义容量基线，
+    # 供甘特图计算“初始可用 - 最终可用”的占用曲线。
+    resource_list_init = copy.deepcopy(state.Resource_List)
     state_input.apply_task_state(state, task_type, task_input)
 
     root = build_root(task_type, state)
@@ -99,6 +103,26 @@ def main():
     print('\n** 资源时间轴 **')
     for resource in TIR_Pyhop.FINAL_STATE.Resource_List:
         print('%s: %s' % (resource.resource_id, resource.quantity_timeline))
+
+    # 生成“最后一次运行结果”的甘特图（独立工具，规划器本身不依赖它）。
+    # PLAN_GANTT=0 可关闭；matplotlib 缺失时只提示，不影响规划结果。
+    if os.environ.get('PLAN_GANTT', '1') != '0':
+        try:
+            from utils.gantt_visualize_unified import visualize_gantt
+
+            final_resources = getattr(TIR_Pyhop.FINAL_STATE, 'Resource_List', [])
+            gantt_path = visualize_gantt(
+                result,
+                resource_list_init,
+                final_resources,
+                case_dir,
+                output_name='gantt_%s.png' % task_type,
+                task_type=task_type,
+            )
+            if gantt_path:
+                print('** 甘特图:', gantt_path)
+        except Exception as exc:  # 可视化失败不应影响规划结果
+            print('** 甘特图生成失败:', exc)
 
 
 if __name__ == '__main__':
