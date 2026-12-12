@@ -6,6 +6,7 @@
 """
 
 import copy
+import datetime
 import os
 import sys
 import time
@@ -28,6 +29,9 @@ from process_module.temporal_process import TemporalConstraint
 # ====== 在这里选择任务 ======
 # 可选：'T1' / 'T2' / 'T3'
 TASK_TYPE = 'T3'
+
+# ====== 简令基准时刻：规划基准时间 RT 对应的业务时间，格式要求 HH:MM ======
+RT_BASE_TIME = '06:00'
 
 
 def build_root(task_type, state):
@@ -104,25 +108,47 @@ def main():
     for resource in TIR_Pyhop.FINAL_STATE.Resource_List:
         print('%s: %s' % (resource.resource_id, resource.quantity_timeline))
 
+    # 同一次运行的甘特图与简令共用一个时间戳，便于配对归档。
+    output_stamp = datetime.datetime.now().strftime('%m%d_%H_%M_%S')
+
     # 生成“最后一次运行结果”的甘特图（独立工具，规划器本身不依赖它）。
     # PLAN_GANTT=0 可关闭；matplotlib 缺失时只提示，不影响规划结果。
-    if os.environ.get('PLAN_GANTT', '1') != '0':
-        try:
-            from utils.gantt_visualize_unified import visualize_gantt
+    try:
+        from utils.gantt_visualize_unified import visualize_gantt
 
-            final_resources = getattr(TIR_Pyhop.FINAL_STATE, 'Resource_List', [])
-            gantt_path = visualize_gantt(
-                result,
-                resource_list_init,
-                final_resources,
-                case_dir,
-                output_name='gantt_%s.png' % task_type,
-                task_type=task_type,
-            )
-            if gantt_path:
-                print('** 甘特图:', gantt_path)
-        except Exception as exc:  # 可视化失败不应影响规划结果
-            print('** 甘特图生成失败:', exc)
+        final_resources = getattr(TIR_Pyhop.FINAL_STATE, 'Resource_List', [])
+        gantt_path = visualize_gantt(
+            result,
+            resource_list_init,
+            final_resources,
+            case_dir,
+            output_name='gantt_%s_%s.png' % (task_type, output_stamp),
+            task_type=task_type,
+        )
+        if gantt_path:
+            print('** 甘特图:', gantt_path)
+    except Exception as exc:  # 可视化失败不应影响规划结果
+        print('** 甘特图生成失败:', exc)
+
+    # 生成“最后一次运行结果”的简令（独立工具，规划器本身不依赖它）。
+    # 基准时刻由本文件的 RT_BASE_TIME 显式传入。
+    # 增加 `write_file=False` 时返回文本。
+    try:
+        from utils.briefing_generate_unified import generate_briefing
+
+        briefing_path = generate_briefing(
+            result,
+            resource_list_init,
+            getattr(TIR_Pyhop.FINAL_STATE, 'Resource_List', []),
+            case_dir,
+            output_name='briefing_%s_%s.txt' % (task_type, output_stamp),
+            task_type=task_type,
+            base_time=RT_BASE_TIME,
+        )
+        if briefing_path:
+            print('** 简令:', briefing_path)
+    except Exception as exc:  # 简令失败不应影响规划结果
+        print('** 简令生成失败:', exc)
 
 
 if __name__ == '__main__':
