@@ -306,10 +306,14 @@ def normalize_map(data):
                 interference = []
                 for p in ('干涉位置',):
                     interference.extend(_points_in(entity, tag_names, p))
+                zone = (_first_value(entity, tag_names, '区域')
+                        or _first_value(entity, tag_names, '发车位区域')
+                        or ('Z2' if cid == 'C3' else 'Z1'))
                 ent = dict(base, id=cid, role='catapult',
                            interference=tuple(interference),
                            cooldown=_first_value(entity, tag_names, '冷却时长'),
                            separation=_first_value(entity, tag_names, '相互间隔'),
+                           zone=zone,
                            preference_cycle=_preference_cycle(entity, tag_names),
                            preference_enabled=bool(_values(entity, tag_names, '偏好启用')))
                 scene['catapults'][cid] = ent
@@ -455,6 +459,7 @@ def rules_from_scene(scene):
     preference_enabled = True
     for cid, item in scene['catapults'].items():
         catapults[cid] = {
+            'zone': item.get('zone') or ('Z2' if cid == 'C3' else 'Z1'),
             'cooldown_s': _float(item.get('cooldown'), 0),
             'separation_s': _float(item.get('separation'), 0),
             'interference_slots': list(item.get('interference') or ()),

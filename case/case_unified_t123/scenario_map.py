@@ -159,6 +159,7 @@ def build_state_from_scene(scene, task_type, aircraft_specs, reusable):
         slot_id: index for index, slot_id in enumerate(state.slot_ids)
     }
     state.catapult_use_count = {}
+    state.last_catapult_id = None
     state.takeoff_slot_sequence = []
     state.takeoff_order = {}
     state.takeoff_slot_type = {}
