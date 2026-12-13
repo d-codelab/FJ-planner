@@ -146,7 +146,6 @@ ProcessAvailable(type_sequence, index)
 |---|---|
 | 初始位置 | 每架单元在本任务中的起点 |
 | `active_slots` | 本任务参与规划的工位范围 |
-| `aircraft_flags` | T2 的初始保障状态 |
 | 飞行计划写回 | T1 的 `inbound`/`landing_time`、T3 的起飞降落时刻 |
 
 ## 5. 三个任务的布局安排

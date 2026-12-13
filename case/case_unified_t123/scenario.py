@@ -1,23 +1,20 @@
 """统一场景输入：飞机、位置、资源、覆盖关系。
 
-任务只决定“用哪架飞机、什么时候起飞/降落、起飞顺序”；
-资源场景保持固定。
+默认从甲板编辑器生成的 `*.map*.json` 构造 state；
+`SCENARIO_SOURCE=legacy` 可回退到旧的手写场景。
 
 资源配置依据《资源描述 1.0》：
-
-* 工位 18 个：P1-1~P1-12（区域1）、P2-1~P2-3（区域2）、P3-1~P3-3（区域3）
-* 能源接口 A（油口）9 个，每个容量 1，按覆盖工位供给
-* 能源接口 B（充电口）8 个物理口，按电压拆成 270V / 115V 两档，容量取电缆根数
-* 发车位 C1~C3、回收区 LAND_1、升降通道 ELEV_1/ELEV_2
-* 牵引设备两池、缓冲库 20
-* 起飞准备区的 T1/T2/T3 三个机位按要求**不配置**
-
-资源规则不写在本文件：进/出依赖、区域互斥、展翼判定、发车位与回收区规则
-统一放在 rules/*.json，由 resource_rules.py 加载，domain 直接查询。
+* 工位、临时位、起飞位、升降梯、降落区、油口、充电口均来自地图；
+* 地图 tags/属性提供容量、覆盖、依赖、干涉、充电电缆数等规则；
+* 旧版手写 SUPPORT_SLOT_SPECS 等只保留作 legacy 回退。
 """
+
+import os
 
 from process_module.resource_process import ResourceModel, ResourceType
 import htn_planner.TIR_Pyhop as TIR_Pyhop
+import deck_map
+from path_service import FixedPathService
 
 INF = float('inf')
 
@@ -322,8 +319,8 @@ def _slot_attributes(slot_id, spec):
     return attrs
 
 
-def build_state():
-    """只建固定场景。任务相关的位置与状态由 state_input 落到 state 上。"""
+def build_state_legacy():
+    """旧版手写场景，保留作回退。"""
     state = TIR_Pyhop.State('case_unified_t123')
 
     positions = []
@@ -448,4 +445,26 @@ def build_state():
         }
 
     state.slot_owner = {pid: None for pid in state.position_resources}
+
+    # 路径层接口壳子：固定时长 + 简单可达判断。
+    state.path_service = FixedPathService()
+    state.path_reservations = {}
+    state.layout_version = 'deck_v1'
     return state
+
+
+def build_state(task_type='T3', map_path=None, source=None):
+    """默认从甲板编辑器地图构造 state。
+
+    SCENARIO_SOURCE=legacy 可回退到旧手写场景。
+    """
+    source = (source or os.environ.get('SCENARIO_SOURCE', 'map')).lower()
+    if source == 'legacy':
+        return build_state_legacy()
+
+    import scenario_map
+
+    scene = deck_map.load_deck_map(map_path)
+    return scenario_map.build_state_from_scene(
+        scene, task_type, AIRCRAFT_SPECS, _reusable,
+    )

@@ -7,12 +7,10 @@ task_input.py 只负责飞行计划/起飞顺序；
 - 飞机初始位置
 - 该任务参与规划的工位范围
 - T1 的 inbound / landing_time
-- T2 的初始保障状态、目标位机型映射
+- T2 的初始位置和 active slots；T2 不预设保障状态
 - T3 的 takeoff_time / landing_time 等
 
-工位布局沿用《资源描述 1.0》：P1-1~P1-12、P2-1~P2-3、P3-1~P3-3。
-区域 1 中只有 P1-3、P1-4、P1-9、P1-10 支持 115V 供电，B 型单元必须停在
-这些位置，否则找不到充电口。
+工位布局以甲板地图为准。
 """
 
 
@@ -24,36 +22,14 @@ TASK_STATE_INPUT = {
             'B01': 'AIR', 'B02': 'AIR', 'B03': 'AIR',
             'B04': 'AIR', 'B05': 'AIR', 'B06': 'AIR',
         },
-        'aircraft_flags': {},
-        # 回收只需停放中转，取区域 1 前 8 个
-        'active_slots': (
-            'P1-1', 'P1-2', 'P1-3', 'P1-4',
-            'P1-5', 'P1-6', 'P1-7', 'P1-8',
-        ),
     },
     'T2': {
-        # 8 架全部停在临时停机位 P1-5~P1-12 上，这是 T2 的初始状态。
-        # 转运目标是区域 2/3 的普通机位（P2-1~P2-3、P3-1~P3-3），
-        # 单元转出后临时位腾空，出依赖链自然流转：
-        #   P1-9、P1-10 先出（出依赖为空）
-        #   -> P1-8 前置可用 -> P1-8 出 -> P1-7 -> P1-6 -> P1-5
+        # T2 初始停机位；地图和 legacy 场景都有的 P1-5~P1-12。
         'initial_positions': {
             'B01': 'P1-5', 'B02': 'P1-6', 'B03': 'P1-7',
             'B04': 'P1-8', 'B05': 'P1-9', 'B06': 'P1-10',
             'A01': 'P1-11', 'A02': 'P1-12',
         },
-        # 起飞准备不动保障，初始即已保障完成
-        'aircraft_flags': {
-            'fueled': True,
-            'armed': True,
-            'ins_aligned': True,
-        },
-        'active_slots': (
-            'P1-5', 'P1-6', 'P1-7', 'P1-8',
-            'P1-9', 'P1-10', 'P1-11', 'P1-12',
-            'P2-1', 'P2-2', 'P2-3',
-            'P3-1', 'P3-2', 'P3-3',
-        ),
     },
     'T3': {
         # 3 架参与波次。B 型必须落在有 115V 的工位
@@ -62,12 +38,6 @@ TASK_STATE_INPUT = {
             'B02': 'P1-4', 'B03': 'P1-8',
             'B04': 'P1-9', 'B05': 'P1-10', 'B06': 'P1-11',
         },
-        'aircraft_flags': {},
-        'active_slots': (
-            'P1-1', 'P1-2', 'P1-3', 'P1-4',
-            'P1-5', 'P1-6', 'P1-7', 'P1-8',
-            'P1-9', 'P1-10', 'P1-11', 'P1-12',
-        ),
     },
 }
 
@@ -80,18 +50,6 @@ def apply_task_state(state, task_type, task_input):
     # 1. 初始位置和任务相关标志
     for ac, info in state.aircraft.items():
         info['pos'] = config['initial_positions'].get(ac, 'AIR')
-        for field, value in config.get('aircraft_flags', {}).items():
-            info[field] = value
-
-    # 2. 本任务的工位范围
-    active = config.get('active_slots')
-    if active:
-        state.active_slot_ids = tuple(
-            slot for slot in active if slot in state.slot_resources
-        )
-        state.temp_slot_ids = tuple(
-            slot for slot in state.temp_slot_ids if slot in state.active_slot_ids
-        )
 
     # 3. T1：把飞行计划里的 inbound / landing_time 写进 state
     if task_type == 'T1':

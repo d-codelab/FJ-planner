@@ -15,11 +15,16 @@
 | 文件 | 作用 |
 |---|---|
 | `scenario.py` | 固定场景输入：飞机、位置、资源、覆盖关系 |
+| `deck_map.py` | 甲板编辑器 map JSON -> 归一化 DeckScene |
+| `scenario_map.py` | 根据 DeckScene 构造 state |
 | `task_input.py` | 任务输入：T1 波次、T2 起飞顺序、T3 飞行计划 |
-| `state_input.py` | 每个任务需要重新配置的 state：初始位置、T1 inbound、T2 保障状态/机型映射等 |
+| `state_input.py` | 每个任务需要重新配置的 state：初始位置、active slots、T1/T3 时间字段等 |
 | `domain.py` | T1/T2/T3 的谓词、provider、方法、操作符 |
 | `pfile.py` | 启动文件：构造 state，选择根任务，调用规划器 |
+| `path_service.py` | 路径层接口壳子：固定时长 + 简单可达判断 |
+| `路径层接口设计.md` | 路径层接口契约与 A 方案说明 |
 | `README.md` | 本文件 |
+| `README_MAP_IMPORT.md` | 甲板地图导入与规则生成说明 |
 | `T2_slot_scan_recursive.md` | T2 机位扫描递归 HTN 版设计与代码 |
 | `T2_slot_scan_while.md` | T2 机位扫描 while 早期稿（sortie 已废弃） |
 | `T2_blocker_closure.md` | T2 blocker 闭包早期稿（sortie 已废弃） |
@@ -35,7 +40,7 @@
 | 充电桩、加油口、覆盖关系 | `scenario.py` | 场景固定 |
 | 牵引车池 | `scenario.py` | 场景固定 |
 | 起飞位顺序 | `scenario.py` | 位置只有顺序，不绑定机型 |
-| 飞机初始位置、T2 初始保障状态 | `state_input.py` | 任务相关 state |
+| 飞机初始位置、active slots | `state_input.py` | 任务相关 state |
 | T1 波次、降落时间、是否入库 | `task_input.py` | 任务输入 |
 | T2 起飞类型顺序 | `task_input.py` | 任务输入；目标位型号由它决定 |
 | T3 波次、保障开始、起飞/降落时间 | `task_input.py` | 任务输入 |
@@ -79,9 +84,9 @@ state.aircraft = {
 | `target_slot` | 目标机位/升降梯 | 用 | 用 | 不用 |
 | `assigned` | 是否已被架次选中 | 不用 | 用 | 不用 |
 | `powered` | 是否通电 | 不用 | 不用 | 用 |
-| `fueled` | 是否加油完成 | 不用 | 初始为 True | 用 |
-| `armed` | 是否挂弹完成 | 不用 | 初始为 True | 用 |
-| `ins_aligned` | 惯导是否完成 | 不用 | 初始为 True | 用 |
+| `fueled` | 是否加油完成 | 不用 | 不检查 | 用 |
+| `armed` | 是否挂弹完成 | 不用 | 不检查 | 用 |
+| `ins_aligned` | 惯导是否完成 | 不用 | 不检查 | 用 |
 | `charge_pile` | 当前持有的充电桩 | 不用 | 不用 | 用 |
 
 T1 的 `inbound/landing_time` 和 T2/T3 的时间字段由 `state_input.apply_task_state(...)` 写入。
@@ -245,7 +250,6 @@ HANGAR:   容量 20
 `state_input.apply_task_state(...)` 根据 `TASK_STATE_INPUT` 设置：
 
 - 每架飞机的初始位置；
-- T2 的初始 `fueled/armed/ins_aligned`；
 - T1 的 `inbound/landing_time`；
 - T2 的目标位机型映射；
 - T3 的起飞/降落时间；
@@ -412,7 +416,14 @@ T2 规划结果为 8 个 `TowTransfer`：
 
 > 以下内容为本地合并分支新增，远端 `feature/unified-t2-recursive` 没有。
 
-资源规则不写在代码里，全部由 `rules/*.json` 提供，`resource_rules.py` 加载：
+资源规则默认从甲板地图的 tags/attributes 生成：
+
+```text
+deck_map.rules_from_scene(scene)
+  -> resource_rules.ResourceRules
+```
+
+`SCENARIO_SOURCE=legacy` 时，才使用下面的 `rules/*.json` 作为旧版回退。
 
 | 文件 | 管什么 |
 |---|---|
@@ -450,3 +461,85 @@ T2 规划结果为 8 个 `TowTransfer`：
 供电适配次之排序。单元从临时位转出后临时位腾空，出依赖链自然流转。
 
 完整改动记录见 `README_UPDATE.md`。
+
+## 路径层接口壳子
+
+`path_service.py` 当前提供 `FixedPathService`：
+
+- `SelfTransfer` 固定 180 秒；
+- `TowTransfer` 固定 600 秒；
+- 不做真实几何路径计算；
+- 默认所有 `from/to` 可达；
+- 可用 `unreachable_pairs` 配置不可达点对，测试回溯。
+
+`SelfTransfer` / `TowTransfer` 会构造 `MoveRequest`，调用：
+
+```python
+state.path_service.estimate(request)
+```
+
+规划器当前只消费 `feasible` 和 `duration`，并把返回的 `segments` 写入：
+
+```python
+state.path_reservations
+```
+
+路径预留随 `state` 深拷贝和回溯自动回滚。
+
+完整接口契约见 [`路径层接口设计.md`](路径层接口设计.md)。
+
+
+## 12. 甲板地图导入
+
+`scenario.py` 默认从甲板编辑器生成的 `*.map*.json` 构造场景。
+
+```bash
+# 默认：读取 case 目录下最新的 *.map*.json
+python pfile.py
+
+# 回退旧的手写场景
+SCENARIO_SOURCE=legacy python pfile.py
+```
+
+读取链路：
+
+```text
+福建舰.map*.json
+  -> deck_map.load_deck_map()
+  -> DeckScene
+  -> scenario_map.build_state_from_scene()
+  -> state
+```
+
+当前地图导入结果：
+
+```text
+机位 41 个：P1-1..P1-25、P2-1..P2-8、P3-1..P3-8
+临时位 18 个：P1-8..P1-25
+一站式位 7 个：P1-1..P1-7
+起飞位：C1/C2/C3
+升降梯：E1/E2
+降落区：LAND_1（地图名“降落区”，正常飞机唯一降落目的地）
+油口：oil-1..oil-13
+充电口：chg-1..chg-11，拆成 270V/115V 实例
+H1~H5：直升机位，暂不参与固定翼规划
+```
+
+当前地图场景已可运行：
+
+| 任务 | Makespan |
+|---|---:|
+| T1 | 1800 |
+| T2 | 3600 |
+| T3 | 7240 |
+
+默认规则来源也是甲板地图：
+
+```text
+福建舰.map*.json
+  -> deck_map.rules_from_scene()
+  -> resource_rules.ResourceRules
+  -> domain.RULES
+```
+
+`rules/*.json` 保留作 legacy 回退；`SCENARIO_SOURCE=legacy` 时使用旧规则文件。
