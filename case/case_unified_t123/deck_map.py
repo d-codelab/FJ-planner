@@ -20,9 +20,11 @@ CASE_DIR = os.path.dirname(os.path.abspath(__file__))
 def default_map_path(case_dir=None):
     """优先取 case 目录下最新的 *.map*.json。"""
     base = case_dir or CASE_DIR
-    paths = glob.glob(os.path.join(base, '*.map*.json'))
+    paths = glob.glob(os.path.join(base, 'map', '*.map*.json'))
     if not paths:
-        raise FileNotFoundError('未找到甲板地图 JSON: %s/*.map*.json' % base)
+        paths = glob.glob(os.path.join(base, '*.map*.json'))
+    if not paths:
+        raise FileNotFoundError('未找到甲板地图 JSON: %s/map/*.map*.json' % base)
     return max(paths, key=os.path.getmtime)
 
 

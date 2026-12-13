@@ -1,50 +1,18 @@
-"""规则加载：从 rules/ 目录读取各规则 JSON，合并成一个只读对象。
+"""规则对象：从甲板地图生成进/出依赖、发车位、降落区、充电组等规则。
 
-规则分成多个文件，按类别各管一类，外部单独修改某个 JSON 即可生效，
-不需要改代码。加载时做结构校验，出错时报出文件名和字段位置。
-
-用法：
-
-    from resource_rules import load_rules
-    rules = load_rules()                 # 读 rules/ 下全部文件
-    rules.exit_deps('P1-5')              # -> ('P1-6', 'P1-7')
-    rules.catapult('C1')['cooldown_s']   # -> 40
+默认来源：
+    deck_map.load_deck_map()
+      -> deck_map.rules_from_scene()
+      -> ResourceRules
 """
 
 from __future__ import annotations
 
-import json
-import os
-from typing import Any
-
 import deck_map
 
 
-DEFAULT_RULE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'rules')
-
-# 每个文件名对应一个 rule_set，加载时用来交叉校验
-EXPECTED_RULE_SETS = {
-    'slot_dependencies.json': 'slot_dependencies',
-    'catapult.json': 'catapult',
-    'transfer_slot.json': 'transfer_slot',
-    'landing_area.json': 'landing_area',
-    'wing_spread.json': 'wing_spread',
-    'service_resource.json': 'service_resource',
-}
-
-
 class RuleError(ValueError):
-    """规则文件内容不合法。"""
-
-
-def _read_json(path):
-    if not os.path.isfile(path):
-        raise RuleError('规则文件不存在：%s' % path)
-    with open(path, encoding='utf-8') as handle:
-        try:
-            return json.load(handle)
-        except json.JSONDecodeError as exc:
-            raise RuleError('规则文件 %s 不是合法 JSON：%s' % (os.path.basename(path), exc))
+    """规则内容不合法。"""
 
 
 def _require(cond, message):
@@ -53,19 +21,24 @@ def _require(cond, message):
 
 
 class ResourceRules:
-    """规则集合。属性访问全部返回只读结构，修改请改 JSON 文件后重新加载。"""
+    """规则集合。属性访问全部返回只读结构，修改地图后重新加载。"""
 
     def __init__(self, raw):
         self._raw = raw
         self._by_set = {}
+        required = {
+            'slot_dependencies', 'catapult', 'transfer_slot',
+            'landing_area', 'wing_spread', 'service_resource',
+        }
         for name, data in raw.items():
             rule_set = data.get('rule_set')
-            _require(rule_set == EXPECTED_RULE_SETS[name],
-                     '%s 的 rule_set 应为 %r，实际为 %r'
-                     % (name, EXPECTED_RULE_SETS[name], rule_set))
+            _require(rule_set in required,
+                     '%s 的 rule_set 非法: %r' % (name, rule_set))
             _require(data.get('schema_version') == 1,
                      '%s 的 schema_version 应为 1' % name)
             self._by_set[rule_set] = data
+        missing = required - set(self._by_set)
+        _require(not missing, '缺少规则集: %s' % sorted(missing))
 
         self._slot_deps = self._build_slot_deps()
         self._wing = self._by_set['wing_spread']
@@ -307,91 +280,23 @@ class ResourceRules:
         }
 
 
-def load_rules(rule_dir=None):
-    raw = {}
-    base = rule_dir or DEFAULT_RULE_DIR
-    for name in EXPECTED_RULE_SETS:
-        raw[name] = _read_json(os.path.join(base, name))
-    return ResourceRules(raw)
-
-
-# 模块级缓存：默认目录加载一次，重复调用直接复用
+# 模块级缓存：地图规则只加载一次
 _CACHE = {}
 
 
-def _use_map_rules():
-    source = os.environ.get('RULES_SOURCE') or os.environ.get('SCENARIO_SOURCE', 'map')
-    return source.lower() != 'legacy'
-
-
 def load_map_rules():
-    """从甲板地图生成规则（默认来源）。"""
+    """从甲板地图生成规则。"""
     scene = deck_map.load_deck_map()
     return ResourceRules(deck_map.rules_from_scene(scene))
 
 
-def get_rules(rule_dir=None):
-    if rule_dir is None and _use_map_rules():
-        key = '__deck_map__'
-        if key not in _CACHE:
-            _CACHE[key] = load_map_rules()
-        return _CACHE[key]
-
-    key = rule_dir or DEFAULT_RULE_DIR
-    if key not in _CACHE:
-        _CACHE[key] = load_rules(rule_dir)
-    return _CACHE[key]
+def get_rules():
+    if 'map' not in _CACHE:
+        _CACHE['map'] = load_map_rules()
+    return _CACHE['map']
 
 
-def reload_rules(rule_dir=None):
-    """丢弃缓存，重新读取地图或规则目录。"""
-    if rule_dir is None and _use_map_rules():
-        _CACHE.pop('__deck_map__', None)
-    key = rule_dir or DEFAULT_RULE_DIR
-    _CACHE.pop(key, None)
-    return get_rules(rule_dir)
-
-
-def _main():
-    """命令行自检：python -B resource_rules.py"""
-    rules = load_rules()
-    print('规则目录：', DEFAULT_RULE_DIR)
-    print()
-    for name, count in rules.summary().items():
-        print('  %-10s %d' % (name, count))
-    print()
-    print('工位出依赖：')
-    for slot_id in ('P1-5', 'P1-6', 'P1-7', 'P1-8', 'P1-9', 'P1-10'):
-        print('  %-8s <- %s' % (slot_id, rules.exit_deps(slot_id) or '无'))
-    print()
-    print('工位进依赖：')
-    for slot_id in ('P1-6', 'P1-7', 'P1-8', 'P1-9', 'P1-10'):
-        print('  %-8s <- %s' % (slot_id, rules.entry_deps(slot_id) or '无'))
-    print()
-    print('互斥对：')
-    for slot_id in ('P1-3', 'P1-4'):
-        print('  %-8s <-> %s' % (slot_id, rules.mutex_partners(slot_id) or '无'))
-    print()
-    print('发车位：')
-    for cid in ('C1', 'C2', 'C3'):
-        print('  %s 冷却 %gs 间隔 %gs 干涉 %d 处'
-              % (cid, rules.catapult_cooldown(cid),
-                 rules.catapult_separation(cid),
-                 len(rules.catapult_interference(cid))))
-    print()
-    print('转场位：')
-    for hid in ('H1', 'H2', 'H3', 'H4', 'H5'):
-        print('  %s 可停 A=%s B=%s 干涉 %s'
-              % (hid, rules.transfer_compatible(hid, 'A'),
-                 rules.transfer_compatible(hid, 'B'),
-                 rules.transfer_interference(hid) or '无'))
-    print()
-    print('充电组（比例 %s）：' % rules.charge_group_ratio())
-    for port_id, pile_ids in sorted(rules.charge_group_ports().items()):
-        print('  %-8s %s' % (port_id, ', '.join(pile_ids)))
-    print()
-    print('全部规则加载通过。')
-
-
-if __name__ == '__main__':
-    _main()
+def reload_rules():
+    """丢弃缓存，重新读取地图规则。"""
+    _CACHE.clear()
+    return get_rules()

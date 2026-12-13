@@ -12,10 +12,10 @@
 福建舰.map*.json
 ```
 
-当前默认取 case 目录下最新的：
+当前默认取：
 
 ```text
-*.map*.json
+map/福建舰.map.json
 ```
 
 地图格式：
@@ -56,7 +56,7 @@ pfile.py
 |---|---|
 | `deck_map.py` | map JSON -> DeckScene，并生成规则 |
 | `scenario_map.py` | DeckScene -> state |
-| `scenario.py` | 公共入口、legacy 回退 |
+| `scenario.py` | 公共船场景入口 |
 | `resource_rules.py` | 规则加载；默认从 map 生成 |
 | `state_input.py` | 任务初始位置和时间字段 |
 | `inputs/`（后续） | T1/T2/T3 任务输入 |
@@ -226,18 +226,6 @@ deck_map.rules_from_scene(scene)
   -> domain.RULES
 ```
 
-`rules/*.json` 保留为旧版回退：
-
-```bash
-SCENARIO_SOURCE=legacy python pfile.py
-```
-
-也可以在环境变量中显式指定：
-
-```bash
-RULES_SOURCE=legacy python pfile.py
-```
-
 当前 map 规则实际为：
 
 ```text
@@ -280,11 +268,7 @@ T2 不再假设飞机已经完成保障：
 ```bash
 cd FJ-planner/case/case_unified_t123
 
-# 默认地图场景
 python pfile.py
-
-# 旧手写场景
-SCENARIO_SOURCE=legacy python pfile.py
 ```
 
 `pfile.py` 当前仍是手动修改 `TASK_TYPE`（T1/T2/T3）。
