@@ -543,3 +543,23 @@ H1~H5：直升机位，暂不参与固定翼规划
 ```
 
 `rules/*.json` 保留作 legacy 回退；`SCENARIO_SOURCE=legacy` 时使用旧规则文件。
+
+
+## 结果文件
+
+可视化结果统一写入：
+
+```text
+result/
+```
+
+按任务固定命名：
+
+```text
+result/gantt_T1.png
+result/gantt_T2.png
+result/gantt_T3.png
+result/briefing_T1.txt
+result/briefing_T2.txt
+result/briefing_T3.txt
+```

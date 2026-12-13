@@ -209,6 +209,14 @@ def normalize_map(data):
         'layout': {},
     }
 
+    # 区域堆叠节点的 id -> name，用于把“依赖:stack-xxx”解析成机位名。
+    stack_index = {}
+    for area in data.get('areas', ()):
+        for node in (area.get('stack') or {}).get('nodes', ()):
+            name = node.get('name') or node.get('id')
+            stack_index['stack-%s-%s' % (area.get('id'), node.get('id'))] = name
+            stack_index['stack-%s-%s' % (area.get('id'), name)] = name
+
     entries = []
     for point in data.get('points', ()):
         entries.append((point, None, 'point'))
@@ -338,6 +346,10 @@ def normalize_map(data):
                     type_compatible=_type_compatible(entity, tag_names),
                     fuel_ports=(),
                     charge_piles=(),
+                    raw_dependencies=tuple(
+                        _values(entity, tag_names, '依赖')
+                        + _values(entity, tag_names, '出依赖')
+                    ),
                 )
                 scene['slots'][sid] = ent
                 scene['layout'][sid] = ent
@@ -354,6 +366,16 @@ def normalize_map(data):
                 piles.extend(port['children'].keys())
         slot['fuel_ports'] = tuple(fuel)
         slot['charge_piles'] = tuple(sorted(piles))
+
+    # 解析机位依赖：stack-xxx -> 机位名；区域依赖忽略。
+    slot_ids = set(scene['slots'])
+    for sid, slot in scene['slots'].items():
+        deps = []
+        for dep in slot.pop('raw_dependencies', ()):
+            resolved = stack_index.get(dep, dep)
+            if resolved in slot_ids and resolved != sid:
+                deps.append(resolved)
+        slot['dependencies'] = tuple(sorted(set(deps)))
 
     scene['temp_slot_ids'] = tuple(
         sid for sid, s in scene['slots'].items() if s['temp']
@@ -404,7 +426,9 @@ def rules_from_scene(scene):
             'exit_order_groups': {},
             'wing_neighbors': [],
         })
-        exit_deps = sorted(set(_ent_values(slot, '出依赖')))
+        exit_deps = sorted(set(
+            _ent_values(slot, '出依赖') + list(slot.get('dependencies') or ())
+        ))
         entry_deps = sorted(set(_ent_values(slot, '进依赖')))
         if exit_deps:
             zone['exit_dependencies'][sid] = exit_deps

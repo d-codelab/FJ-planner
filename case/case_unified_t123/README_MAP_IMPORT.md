@@ -151,7 +151,7 @@ service_resource
 当前地图生成结果：
 
 ```text
-工位出依赖：0
+工位出依赖：32
 工位进依赖：0
 互斥对：4
 展翼邻接：19
@@ -161,8 +161,8 @@ service_resource
 充电组：11
 ```
 
-地图当前没有 `出依赖/进依赖` 标签，所以这两项为 0。  
-如果需要在编辑器里配置链式出位，需要在地图 tag 中补 `出依赖/进依赖`。
+地图编辑器的 `依赖` 属性会先解析 `stack-xxx` 到机位名，再作为机位出依赖使用。  
+当前解析出 32 条出依赖；`进依赖` 仍为 0。
 
 ---
 
@@ -293,10 +293,32 @@ SCENARIO_SOURCE=legacy python pfile.py
 
 ## 8. 当前限制
 
-- 地图当前没有出依赖/进依赖标签，T1/T2 的工位出位链为空；
+- 地图 `依赖` 属性已作为机位出依赖使用；`进依赖` 仍为空；
 - H1~H5 作为直升机位，暂不参与固定翼规划；
 - C1/C2/C3 已读取干涉关系，C1 内部的 P1-16~P1-25 作为临时机位参与；
 - 一站式位按地图标签启用，当前是 P1-1~P1-7；
 - 清障位不单独配置，`state.sideline_slot_ids` 先取所有非临时机位，具体候选在 domain 中过滤；
 - 路径层当前仍是 `FixedPathService` 固定 180/600 壳子；
 - 油口/充电口覆盖关系已从地图读取，但地图规则细节仍需要继续校验。
+
+
+## 9. 结果文件
+
+规划与可视化结果统一保存在：
+
+```text
+case_unified_t123/result/
+```
+
+每次运行按任务覆盖：
+
+```text
+result/gantt_T1.png
+result/gantt_T2.png
+result/gantt_T3.png
+result/briefing_T1.txt
+result/briefing_T2.txt
+result/briefing_T3.txt
+```
+
+不会再在 case 根目录生成大量带时间戳的 `gantt_*.png` / `briefing_*.txt`。
