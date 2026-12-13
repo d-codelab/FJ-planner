@@ -13,7 +13,7 @@
 | `rules/` 下的文件 | 用途和代码位置 |
 | --- | --- |
 | `slot_dependencies.json` | 进出依赖、工位互斥和出位判断。[p_slot_deps_ok()](C:/Users/28454/Documents/Codex/FJ-planner/case/case_unified_t123/domain.py:1057) · [p_can_exit()](C:/Users/28454/Documents/Codex/FJ-planner/case/case_unified_t123/domain.py:1347) |
-| `catapult.json` | 发车位干涉、冷却和间隔。[p_catapult_clear()](C:/Users/28454/Documents/Codex/FJ-planner/case/case_unified_t123/domain.py:382) · [Takeoff()](C:/Users/28454/Documents/Codex/FJ-planner/case/case_unified_t123/domain.py:969) |
+| `catapult.json` | 发车位干涉、冷却、间隔和跨区域偏好。[p_catapult_clear()](C:/Users/28454/Documents/Codex/FJ-planner/case/case_unified_t123/domain.py:346) · [free_catapult()](C:/Users/28454/Documents/Codex/FJ-planner/case/case_unified_t123/domain.py:372) · [Takeoff()](C:/Users/28454/Documents/Codex/FJ-planner/case/case_unified_t123/domain.py:916) |
 | `transfer_slot.json` | 转场位的型号适配和干涉。[p_transfer_slot_ok()](C:/Users/28454/Documents/Codex/FJ-planner/case/case_unified_t123/domain.py:398) |
 | `landing_area.json` | 回收区干涉和占用时长。[Land()](C:/Users/28454/Documents/Codex/FJ-planner/case/case_unified_t123/domain.py:884) |
 | `wing_spread.json` | 原地展翼判定。[p_wing_clear_here()](C:/Users/28454/Documents/Codex/FJ-planner/case/case_unified_t123/domain.py:294) |

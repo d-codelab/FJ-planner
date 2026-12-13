@@ -369,36 +369,22 @@ def p_transfer_slot_ok(state, slot, ac):
     return True
 
 
-def _catapult_use_index(state, catapult_id):
-    """该发车位已被使用的次数，用于取偏好序列中的位置。"""
-    return int(getattr(state, 'catapult_use_count', {}).get(catapult_id, 0))
-
-
 def free_catapult(state, task, spec):
-    """发车位候选：先按规则做初步筛选，再按偏好顺序和时间排序。
-
-    筛选顺序：
-    1. 干涉位置被占用的直接排除；
-    2. 偏好序列给出的首选位排到最前；
-    3. 其余按最早可用时间、再按 id 排序。
-    """
+    """发车位候选：干涉筛选后，优先选择与最近一次起飞不同区域的发车位。"""
     st = task.get('StartTime')
     usable = [
         cid for cid in state.catapult_ids
         if p_catapult_clear(state, cid)
     ]
-    if not usable:
-        return ()
 
-    preferred = set()
-    for cid in usable:
-        target = RULES.catapult_preference(cid, _catapult_use_index(state, cid))
-        if target is not None:
-            preferred.add(target)
+    last_zone = None
+    if state.last_catapult_id is not None:
+        last_zone = RULES.catapult_zone(state.last_catapult_id)
 
     def key(cid):
-        rank = resource_rank(state, state.position_resources[cid], st, float('inf'))
-        return (0 if cid in preferred else 1, rank)
+        other_zone = last_zone is not None and RULES.catapult_zone(cid) != last_zone
+        return (0 if other_zone else 1,
+                resource_rank(state, state.position_resources[cid], st, float('inf')))
 
     return tuple(sorted(usable, key=key))
 
@@ -964,11 +950,7 @@ def Takeoff(state, ac, st=None, et=None, resource=None):
     state.aircraft[ac]['powered'] = False
     state.aircraft[ac]['charge_pile'] = None
 
-    counts = getattr(state, 'catapult_use_count', None)
-    if counts is None:
-        counts = {}
-        state.catapult_use_count = counts
-    counts[catapult] = int(counts.get(catapult, 0)) + 1
+    state.last_catapult_id = catapult
 
     return state, pin_start_end(st, et, start, duration), duration
 

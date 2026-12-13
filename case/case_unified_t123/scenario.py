@@ -282,7 +282,7 @@ HANGAR_CAPACITY = 20
 #
 # 文件清单：
 #   rules/slot_dependencies.json  工位进出依赖、离开顺序组、区域互斥、展翼邻接
-#   rules/catapult.json           发车位干涉位置、冷却、间隔、偏好顺序
+#   rules/catapult.json           发车位干涉位置、冷却、间隔、跨区域偏好
 #   rules/transfer_slot.json      转场位适配类型与干涉位置
 #   rules/landing_area.json       回收区使用间隔与干涉位置
 #   rules/wing_spread.json        原地展翼判定表
@@ -422,8 +422,8 @@ def build_state():
     state.transfer_slot_ids = tuple(TRANSFER_SLOT_IDS)
     # 清障侧位：T2 递归清障挪机用
     state.sideline_slot_ids = tuple(SIDELINE_SLOT_IDS)
-    # 发车位使用计数，供规则里的偏好序列取位
-    state.catapult_use_count = {}
+    # 最近一次起飞使用的发车位，供跨区域偏好
+    state.last_catapult_id = None
 
     state.takeoff_slot_sequence = list(TAKEOFF_SLOT_SEQUENCE)
     state.takeoff_slot_type = {}

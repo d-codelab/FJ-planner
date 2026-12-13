@@ -8,7 +8,7 @@
 | 文件 | 管什么 |
 |---|---|
 | `slot_dependencies.json` | 工位进/出依赖、离开顺序组、区域互斥、展翼邻接 |
-| `catapult.json` | 发车位干涉位置、冷却时间、相互间隔、使用偏好顺序 |
+| `catapult.json` | 发车位干涉位置、冷却时间、相互间隔、跨区域使用偏好 |
 | `transfer_slot.json` | 转场位适配类型、干涉位置、型号到尺寸的对照 |
 | `landing_area.json` | 回收区使用间隔、干涉位置、占用时长 |
 | `wing_spread.json` | 原地展翼判定表 |
@@ -50,24 +50,23 @@
 
 ```json
 "C1": {
+  "zone": "Z1",
   "interference_slots": ["P1-5", "P1-6", "P1-8", "P1-9", "P1-10"],
   "cooldown_s": 40,
-  "separation_s": 40,
-  "preference_cycle": ["C1", "C3", "C2", "C3", "C1", "C2"]
+  "separation_s": 40
 }
 ```
 
 | 字段 | 含义 |
 |---|---|
+| `zone` | 所属区域；C1/C2 为 `Z1`，C3 为 `Z2` |
 | `interference_slots` | 这些位置被占用时，本发车位不可用 |
 | `cooldown_s` | 使用后自身冷却时间 |
 | `separation_s` | 与相邻发车位之间的最小间隔 |
-| `preference_cycle` | 偏好序列，循环取用 |
 
-`preference_cycle` 的用法：第 1 次使用时优先第 1 项，第 2 次用第 2 项，用完从头再来。
-若首选位不可用则按序列顺延；整条序列都不可用时，回退到按最早可用时间排序。
-
-`preference_enabled` 置 `false` 可整体关闭偏好，只按时间排序。
+使用偏好是**跨区域软偏好**：下一次起飞优先选择与最近一次起飞不同区域的发车位。
+例如上次用 C1（Z1），下次优先 C3（Z2）；上次用 C3，下次 C1 或 C2 都可以。
+同区域候选按最早可用时间和编号排序；另一区域没有可用发车位时回退到本区域。
 
 ## 4. 转场位 `transfer_slot.json`
 

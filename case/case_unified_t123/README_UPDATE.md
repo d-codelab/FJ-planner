@@ -114,7 +114,7 @@ T1、T3 也已在当前场景下运行通过。
 | 文件 | 管什么 |
 |---|---|
 | `slot_dependencies.json` | 工位进/出依赖、离开顺序组、区域互斥、展翼邻接 |
-| `catapult.json` | 发车位干涉位置、冷却、间隔、偏好序列 |
+| `catapult.json` | 发车位干涉位置、冷却、间隔、跨区域使用偏好 |
 | `transfer_slot.json` | 转场位适配类型、干涉位置 |
 | `landing_area.json` | 回收区使用间隔、干涉位置、占用时长 |
 | `wing_spread.json` | 原地展翼判定表 |

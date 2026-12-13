@@ -417,7 +417,7 @@ T2 规划结果为 8 个 `TowTransfer`：
 | 文件 | 管什么 |
 |---|---|
 | `rules/slot_dependencies.json` | 工位进/出依赖、离开顺序组、区域互斥、展翼邻接 |
-| `rules/catapult.json` | 发车位干涉位置、冷却、间隔、偏好序列 |
+| `rules/catapult.json` | 发车位干涉位置、冷却、间隔、跨区域使用偏好 |
 | `rules/transfer_slot.json` | 转场位适配类型、干涉位置 |
 | `rules/landing_area.json` | 回收区使用间隔、干涉位置、占用时长 |
 | `rules/wing_spread.json` | 原地展翼判定表 |

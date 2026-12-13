@@ -167,12 +167,9 @@ class ResourceRules:
     def catapult_separation(self, catapult_id):
         return float(self.catapult(catapult_id).get('separation_s') or 0)
 
-    def catapult_preference(self, catapult_id, use_index):
-        """按使用次数取首选项；序列为空时返回 None。"""
-        cycle = self.catapult(catapult_id).get('preference_cycle') or ()
-        if not cycle or not self._catapult.get('preference_enabled', True):
-            return None
-        return cycle[use_index % len(cycle)]
+    def catapult_zone(self, catapult_id):
+        """发车位所属区域，用于跨区域使用偏好。"""
+        return self.catapult(catapult_id)['zone']
 
     # ------------------------------------------------------------------
     # 转场位
