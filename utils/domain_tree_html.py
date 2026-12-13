@@ -93,7 +93,8 @@ METHOD_NOTES = {
     'M_TakeoffPreparationRecursive': '只校验需求与临时位容量，具体架次交给逐架次调配。',
 }
 
-# 操作符的业务信息。duration 留空时从源码里的 duration 常量自动推算。
+# 操作符的业务信息。参数名从算子签名自动读取，PARAM_LABELS 只提供中文标签；
+# duration 留空时从源码里的 duration 常量自动推算。未配置的算子使用代码名兜底。
 OPERATOR_INFO = {
     'Refuel': {
         'name': '加油',
@@ -102,7 +103,6 @@ OPERATOR_INFO = {
         'duration': None,
         'desc': '为飞机补充燃油，占用一个油口直到加油完成。',
         'precondition': '飞机停在可接入该油口的工位。',
-        'params': ('ac', 'fuel_port'),
     },
     'SetPower': {
         'name': '供电 / 断电',
@@ -111,7 +111,6 @@ OPERATOR_INFO = {
         'duration': None,
         'desc': '接入或断开地面电源；供电会长期占用充电口，断电时释放。',
         'precondition': '供电：飞机在当前工位，充电口可用且同一物理口的另一电压组空闲；断电：飞机已接有充电口。',
-        'params': ('ac', 'mode', 'pile'),
     },
     'Arm': {
         'name': '挂弹',
@@ -120,7 +119,6 @@ OPERATOR_INFO = {
         'duration': None,
         'desc': '为飞机挂装弹药，把保障状态置为已挂弹。',
         'precondition': '飞机当前处于断电状态。',
-        'params': ('ac',),
     },
     'AlignINS': {
         'name': '对准惯导',
@@ -129,7 +127,6 @@ OPERATOR_INFO = {
         'duration': None,
         'desc': '在供电状态下完成惯导对准。',
         'precondition': '飞机已供电且接着充电口。',
-        'params': ('ac',),
     },
     'SpreadWings': {
         'name': '展翼',
@@ -138,7 +135,6 @@ OPERATOR_INFO = {
         'duration': '瞬时（0 秒）',
         'desc': '将机翼展开到出动构型。',
         'precondition': '邻位满足原地展翼条件；否则随转移过程展开。',
-        'params': ('ac',),
     },
     'SelfTransfer': {
         'name': '自行转移',
@@ -147,7 +143,6 @@ OPERATOR_INFO = {
         'duration': None,
         'desc': '飞机依靠自身动力从一个机位移动到另一个机位。',
         'precondition': '未接充电口，目标机位可用。',
-        'params': ('ac', 'to'),
     },
     'TowTransfer': {
         'name': '牵引转移',
@@ -156,7 +151,6 @@ OPERATOR_INFO = {
         'duration': None,
         'desc': '由牵引设备把飞机转移到目标机位；T2 中用于调运至起飞位。',
         'precondition': '未接充电口；调往起飞位时还需可出位、型号匹配、已完成加油 / 挂弹 / 惯导对准。',
-        'params': ('ac', 'to'),
     },
     'Takeoff': {
         'name': '起飞',
@@ -165,7 +159,6 @@ OPERATOR_INFO = {
         'duration': '60 秒 + 冷却',
         'desc': '从发车位起飞并释放发车位。',
         'precondition': '飞机位于发车位且由本机占用，已断开地面电源。',
-        'params': ('ac',),
     },
     'Land': {
         'name': '降落',
@@ -174,7 +167,6 @@ OPERATOR_INFO = {
         'duration': '按规则（默认 60 秒）',
         'desc': '飞机降落到回收区，占用回收区直到转移。',
         'precondition': '回收区空闲且与相邻作业无干涉。',
-        'params': ('ac', 'area'),
     },
     'EnterHangar': {
         'name': '入库',
@@ -183,7 +175,6 @@ OPERATOR_INFO = {
         'duration': None,
         'desc': '飞机由升降通道进入缓冲库。',
         'precondition': '飞机位于升降通道。',
-        'params': ('ac',),
     },
 }
 
@@ -196,7 +187,15 @@ PARAM_LABELS = {
     'area': '回收区',
 }
 
-PHASES = ('能源保障', '状态保障', '构型准备', '机位转移', '起降', '回收入库')
+# 算子签名里由规划器注入、不属于业务参数的字段。
+HIDDEN_PARAMS = {'state', 'st', 'et', 'resource'}
+
+FALLBACK_PHASE = '未分类'
+
+PHASES = (
+    '能源保障', '状态保障', '构型准备', '机位转移', '起降', '回收入库',
+    FALLBACK_PHASE,
+)
 
 PHASE_COLORS = {
     '能源保障': '#257de0',
@@ -205,6 +204,7 @@ PHASE_COLORS = {
     '机位转移': '#b7791f',
     '起降': '#d63384',
     '回收入库': '#008a17',
+    FALLBACK_PHASE: '#6b7280',
 }
 
 
@@ -274,39 +274,42 @@ def _format_duration(seconds, override):
 # ==================== 树构建 ====================
 
 def _operator_node(name, operators):
-    info = OPERATOR_INFO[name]
+    info = OPERATOR_INFO.get(name, {})
     params = [
-        {'code': code, 'label': PARAM_LABELS[code]}
-        for code in info['params']
+        {'code': code, 'label': PARAM_LABELS.get(code, code)}
+        for code in inspect.signature(operators[name]).parameters
+        if code not in HIDDEN_PARAMS
     ]
     return {
         'kind': 'operator',
         'name': name,
-        'label': info['name'],
-        'phase': info['phase'],
-        'resource': info['resource'],
-        'duration': _format_duration(_duration_seconds(operators[name]), info['duration']),
-        'desc': info['desc'],
-        'precondition': info['precondition'],
+        'label': info.get('name', name),
+        'phase': info.get('phase', FALLBACK_PHASE),
+        'resource': info.get('resource', '未配置'),
+        'duration': _format_duration(
+            _duration_seconds(operators[name]), info.get('duration')),
+        'desc': info.get('desc', ''),
+        'precondition': info.get('precondition', ''),
         'params': params,
     }
 
 
 def _task_node(task_name, methods, operators, path):
-    info = TASK_INFO[task_name]
+    info = TASK_INFO.get(task_name, {})
+    label = info.get('name', task_name)
     if task_name in path:
         return {
             'kind': 'ref',
             'name': task_name,
-            'label': info['name'],
+            'label': label,
             'note': '该任务在当前路径上再次出现，为避免无限展开只显示引用。',
         }
 
     node = {
         'kind': 'task',
         'name': task_name,
-        'label': info['name'],
-        'desc': info['desc'],
+        'label': label,
+        'desc': info.get('desc', ''),
         'methods': [],
     }
     inner_path = path | {task_name}
