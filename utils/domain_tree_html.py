@@ -110,7 +110,7 @@ OPERATOR_INFO = {
         'resource': '充电口 CHG_*',
         'duration': None,
         'desc': '接入或断开地面电源；供电会长期占用充电口，断电时释放。',
-        'precondition': '供电：飞机在当前工位且充电口可用，物理口共享额度足够；断电：飞机已接有充电口。',
+        'precondition': '供电：飞机在当前工位，充电口可用且同一物理口的另一电压组空闲；断电：飞机已接有充电口。',
         'params': ('ac', 'mode', 'pile'),
     },
     'Arm': {

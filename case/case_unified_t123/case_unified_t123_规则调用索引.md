@@ -17,7 +17,7 @@
 | `transfer_slot.json` | 转场位的型号适配和干涉。[p_transfer_slot_ok()](C:/Users/28454/Documents/Codex/FJ-planner/case/case_unified_t123/domain.py:398) |
 | `landing_area.json` | 回收区干涉和占用时长。[Land()](C:/Users/28454/Documents/Codex/FJ-planner/case/case_unified_t123/domain.py:884) |
 | `wing_spread.json` | 原地展翼判定。[p_wing_clear_here()](C:/Users/28454/Documents/Codex/FJ-planner/case/case_unified_t123/domain.py:294) |
-| `service_resource.json` | 共享充电额度检查。[p_charge_quota_ok()](C:/Users/28454/Documents/Codex/FJ-planner/case/case_unified_t123/domain.py:200) |
+| `service_resource.json` | 充电电压组互斥与组整体可用起点。[earliest_charge_start()](C:/Users/28454/Documents/Codex/FJ-planner/case/case_unified_t123/domain.py:166) |
 
 以 T2 出位为例，`p_can_exit()` 从 `RULES.exit_deps('P1-5')` 取到 `P1-6` 和 `P1-7`，再查 `state.slot_owner`。两个位置都空闲才允许出位。[P1-5 的 JSON 配置](C:/Users/28454/Documents/Codex/FJ-planner/case/case_unified_t123/rules/slot_dependencies.json:61)
 

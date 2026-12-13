@@ -138,86 +138,50 @@ def p_charge_pile_power_ok(state, ac, pile):
 
 
 # ---------------------------------------------------------------------------
-# 充电额度共享：同一物理充电口内的各电压电缆共用一份供电额度
+# 充电电缆组间互斥：同一物理口内的 115V 组与 270V 组不可同时占用
 # ---------------------------------------------------------------------------
 
-def _quantity_at(timeline, moment):
-    """查询某时刻的可用量（右端点编码）。"""
-    from process_module.resource_process import get_quantity_at_time
-    return get_quantity_at_time(timeline, moment)
-
-
 def _cable_count(res):
-    """该实例的总电缆根数。
-
-    优先读属性里的 cable_count；时间轴只记当前可用量，一旦有事占用
-    就无法从中反推总容量，所以不能靠扫描时间轴获得。
-    """
-    valued = res.attributes.get('cable_count')
-    if valued is not None:
-        return float(valued)
-    # 兜底：从时间轴取最大值（仅在从未占用时正确）
-    return max((q for q, _ in res.quantity_timeline), default=0)
+    """该实例的总电缆根数，scenario 构建资源时写入。"""
+    return float(res.attributes['cable_count'])
 
 
 def _voltage_of(res):
-    return (res.attributes.get('power_capability') or ('270V',))[0]
+    return res.attributes['power_capability'][0]
 
 
-def port_quota_total(state, port_id):
-    """物理口总额度：各成员根数按 cost_per_cable 折算后相加。
-
-    CHG_P6 = [CHG_6_270(4 根 x1), CHG_6_115(2 根 x2)] -> 4 + 4 = 8
-    """
-    total = 0.0
-    for pile_id in RULES.charge_quota_ports().get(port_id, ()):
-        res = state.charge_pile_resources.get(pile_id)
-        if res is None:
-            continue
-        total += _cable_count(res) * RULES.charge_quota_cost(_voltage_of(res))
-    return total
-
-
-def port_quota_used(state, port_id, moment):
-    """物理口在某一时刻已占用的额度。
-
-    时间轴记的是"当前可用量"，所以已占用 = 总根数 - 当前可用量。
-    注意每个实例要各自比较自己的总量，不能拿总和去减，
-    否则多次占用时会把不同实例的空闲量混在一起。
-    """
-    used = 0.0
-    for pile_id in RULES.charge_quota_ports().get(port_id, ()):
-        res = state.charge_pile_resources.get(pile_id)
-        if res is None:
-            continue
-        cost = RULES.charge_quota_cost(_voltage_of(res))
-        total_cables = _cable_count(res)
-        available = _quantity_at(res.quantity_timeline, moment)
-        used += (total_cables - available) * cost
-    return used
-
-
-def p_charge_quota_ok(state, ac, pile, moment=None):
-    """共享额度校验：该物理口剩余额度是否够本机接入。
-
-    规则来自 rules/service_resource.json 的 charge_quota。
-    未启用、或该口未登记分组时直接放行。
-    """
-    if not RULES.charge_quota_enabled():
-        return True
+def _charge_group_members(state, pile):
+    """同一物理口内与 pile 电压不同的成员资源。"""
     port = RULES.charge_port_of(pile)
     if port is None:
-        return True
+        return ()
+    own_voltage = _voltage_of(state.charge_pile_resources[pile])
+    return tuple(
+        state.charge_pile_resources[other_id]
+        for other_id in RULES.charge_group_ports()[port]
+        if _voltage_of(state.charge_pile_resources[other_id]) != own_voltage
+    )
 
-    total = port_quota_total(state, port)
-    if total <= 0:
-        return False
-    if moment is None:
-        moment = get_earliest_can_start_time(state.stn, 'RT')
-        if moment == float('inf'):
-            return False
-    need = RULES.charge_quota_cost(state.aircraft[ac]['power'])
-    return (port_quota_used(state, port, moment) + need) <= total
+
+def earliest_charge_start(state, pile, st):
+    """本组有电缆空闲，且所有异电压组整体空闲的最早起点。"""
+    earliest = get_earliest_can_start_time(state.stn, st)
+    if earliest == float('inf'):
+        return None
+    pile_res = state.charge_pile_resources[pile]
+    window = pile_res.calculate_available_time(1, float('inf'), earliest)
+    if not window:
+        return None
+    start = window[0]
+    if not RULES.charge_group_enabled():
+        return start
+    for sibling in _charge_group_members(state, pile):
+        window = sibling.calculate_available_time(
+            _cable_count(sibling), float('inf'), start)
+        if not window:
+            return None
+        start = window[0]
+    return start
 
 
 def p_slot_power_ok(state, ac, slot):
@@ -340,9 +304,10 @@ def support_slot_for_tow(state, task, spec):
 
 
 def charge_pile_for_slot(state, task, spec):
-    """充电口候选：电压匹配 + 覆盖关系 + 共享额度够。
+    """充电口候选：电压匹配 + 覆盖关系。
 
-    额度不足的口直接筛掉，避免规划器反复尝试接不上的口。
+    组间互斥是时序约束，在这里按 RT 时刻筛选会误删稍后才可用的口；
+    实际起点由 SetPower 调用 earliest_charge_start() 计算。
     """
     ac = spec['args']['aircraft']
     slot = state.aircraft[ac]['pos']
@@ -354,7 +319,6 @@ def charge_pile_for_slot(state, task, spec):
         pile for pile in slot_res.attributes.get('charge_piles', ())
         if p_charge_pile_power_ok(state, ac, pile)
         and slot in state.charge_pile_resources[pile].attributes.get('covered_slots', ())
-        and p_charge_quota_ok(state, ac, pile)
     ]
     candidates.sort(key=lambda pile: resource_rank(
         state, state.charge_pile_resources[pile], st, duration=float('inf')
@@ -825,11 +789,8 @@ def SetPower(state, ac, mode, pile=None, st=None, et=None, resource=None):
         pile_res = state.charge_pile_resources.get(pile)
         if pile_res is None:
             return False, [], 0
-        start = earliest_resource_start(state, pile_res, st, duration=float("inf"))
+        start = earliest_charge_start(state, pile, st)
         if start is None:
-            return False, [], 0
-        # 共享额度校验：同一物理口内的电压电缆共用一份供电额度
-        if not p_charge_quota_ok(state, ac, pile, start):
             return False, [], 0
         pile_res.update_timeline(start, float('inf'), 1)
         state.aircraft[ac]['powered'] = True

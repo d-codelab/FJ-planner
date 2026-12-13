@@ -171,10 +171,18 @@ CAT_1 / CAT_2:   role='catapult'    # T3 起飞
 
 #### 充电桩
 
+物理口按电压拆成独立实例，容量取电缆根数：
+
 ```python
-CHG_1: {
-    'power_capability': ('270V', '115V'),
-    'covered_slots': ('S1', 'S2'),
+CHG_6_270: {
+    'power_capability': ('270V',),
+    'covered_slots': ('P1-3', 'P1-4', 'P1-11', 'P1-12'),
+    'cable_count': 4,
+}
+CHG_6_115: {
+    'power_capability': ('115V',),
+    'covered_slots': ('P1-3', 'P1-4', 'P1-11', 'P1-12'),
+    'cable_count': 2,
 }
 ```
 
@@ -182,7 +190,10 @@ CHG_1: {
 |---|---|
 | `power_capability` | 能提供的供电类型 |
 | `covered_slots` | 覆盖哪些机位 |
-| 容量 | 当前为 1，一根线 |
+| `cable_count` | 该电压组的电缆根数 |
+
+同一物理口内 115V 组与 270V 组互斥，组内多根电缆可并行；归组见
+`rules/service_resource.json` 的 `charge_group.physical_ports`。
 
 #### 加油口
 
@@ -374,8 +385,7 @@ T2 规划结果为 8 个 `TowTransfer`：
 
 ### 充电桩多电压容量
 
-当前一个充电桩仍按“一根线、容量 1”处理。  
-尚未实现直流/交流多口容量（例如 1 直流 + 2 交流）以及两种接口之间的互斥/联动。
+已实现：充电口按电压拆分实例，同一物理口内 115V 组与 270V 组互斥，组内电缆可并行。
 
 ### 降落与转移互斥
 
@@ -411,7 +421,7 @@ T2 规划结果为 8 个 `TowTransfer`：
 | `rules/transfer_slot.json` | 转场位适配类型、干涉位置 |
 | `rules/landing_area.json` | 回收区使用间隔、干涉位置、占用时长 |
 | `rules/wing_spread.json` | 原地展翼判定表 |
-| `rules/service_resource.json` | 充电额度共享、升降通道转运 |
+| `rules/service_resource.json` | 充电电压组互斥、升降通道转运 |
 
 改 JSON 即生效，详见 `rules/README.md`。
 

@@ -71,6 +71,7 @@ class ResourceRules:
         self._transfer = self._by_set['transfer_slot']
         self._landing = self._by_set['landing_area']
         self._service = self._by_set['service_resource']
+        self._charge_group = self._build_charge_group()
 
     # ------------------------------------------------------------------
     # 加载与校验
@@ -251,25 +252,37 @@ class ResourceRules:
     # 服务资源
     # ------------------------------------------------------------------
 
-    def charge_quota_enabled(self):
-        return bool((self._service.get('charge_quota') or {}).get('enabled'))
+    def _build_charge_group(self):
+        group = self._service['charge_group']
+        ports = {
+            port_id: tuple(pile_ids)
+            for port_id, pile_ids in group['physical_ports'].items()
+        }
+        port_index = {
+            pile_id: port_id
+            for port_id, pile_ids in ports.items()
+            for pile_id in pile_ids
+        }
+        return {
+            'enabled': group['enabled'],
+            'ratio': group['voltage_ratio'],
+            'ports': ports,
+            'port_index': port_index,
+        }
 
-    def charge_quota_cost(self, voltage):
-        quota = self._service.get('charge_quota') or {}
-        return float((quota.get('cost_per_cable') or {}).get(voltage, 1))
+    def charge_group_enabled(self):
+        return self._charge_group['enabled']
 
-    def charge_quota_ports(self):
+    def charge_group_ratio(self):
+        return dict(self._charge_group['ratio'])
+
+    def charge_group_ports(self):
         """物理充电口 -> 该口下的各电压实例 ID 元组。"""
-        quota = self._service.get('charge_quota') or {}
-        ports = quota.get('physical_ports') or {}
-        return {port: tuple(ids) for port, ids in ports.items()}
+        return dict(self._charge_group['ports'])
 
     def charge_port_of(self, pile_id):
         """反查某个实例属于哪个物理充电口；未登记则返回 None。"""
-        for port, ids in self.charge_quota_ports().items():
-            if pile_id in ids:
-                return port
-        return None
+        return self._charge_group['port_index'].get(pile_id)
 
     def elevator(self):
         return dict(self._service.get('elevator') or {})
@@ -291,6 +304,7 @@ class ResourceRules:
             '发车位': len(cats),
             '转场位': len(self._transfer.get('items') or {}),
             '回收区': len(self._landing.get('items') or {}),
+            '充电组': len(self._charge_group['ports']),
         }
 
 
@@ -353,6 +367,10 @@ def _main():
               % (hid, rules.transfer_compatible(hid, 'A'),
                  rules.transfer_compatible(hid, 'B'),
                  rules.transfer_interference(hid) or '无'))
+    print()
+    print('充电组（比例 %s）：' % rules.charge_group_ratio())
+    for port_id, pile_ids in sorted(rules.charge_group_ports().items()):
+        print('  %-8s %s' % (port_id, ', '.join(pile_ids)))
     print()
     print('全部规则加载通过。')
 

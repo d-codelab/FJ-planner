@@ -118,7 +118,7 @@ T1、T3 也已在当前场景下运行通过。
 | `transfer_slot.json` | 转场位适配类型、干涉位置 |
 | `landing_area.json` | 回收区使用间隔、干涉位置、占用时长 |
 | `wing_spread.json` | 原地展翼判定表 |
-| `service_resource.json` | 充电额度共享、升降通道转运 |
+| `service_resource.json` | 充电电压组互斥、升降通道转运 |
 
 改 JSON 即生效，详见 [`rules/README.md`](rules/README.md)。
 
