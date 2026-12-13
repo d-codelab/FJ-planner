@@ -6,7 +6,6 @@
 """
 
 import copy
-import datetime
 import os
 import sys
 import time
@@ -28,7 +27,7 @@ from process_module.temporal_process import TemporalConstraint
 
 # ====== 在这里选择任务 ======
 # 可选：'T1' / 'T2' / 'T3'
-TASK_TYPE = 'T3'
+TASK_TYPE = 'T1'
 
 # ====== 简令基准时刻：规划基准时间 RT 对应的业务时间，格式要求 HH:MM ======
 RT_BASE_TIME = '06:00'
@@ -108,8 +107,9 @@ def main():
     for resource in TIR_Pyhop.FINAL_STATE.Resource_List:
         print('%s: %s' % (resource.resource_id, resource.quantity_timeline))
 
-    # 同一次运行的甘特图与简令共用一个时间戳，便于配对归档。
-    output_stamp = datetime.datetime.now().strftime('%m%d_%H_%M_%S')
+    # 所有可视化结果统一放在 case/result 目录，按任务固定文件名覆盖。
+    result_dir = os.path.join(case_dir, 'result')
+    os.makedirs(result_dir, exist_ok=True)
 
     # 生成“最后一次运行结果”的甘特图（独立工具，规划器本身不依赖它）。
     # PLAN_GANTT=0 可关闭；matplotlib 缺失时只提示，不影响规划结果。
@@ -121,8 +121,8 @@ def main():
             result,
             resource_list_init,
             final_resources,
-            case_dir,
-            output_name='gantt_%s_%s.png' % (task_type, output_stamp),
+            result_dir,
+            output_name='gantt_%s.png' % task_type,
             task_type=task_type,
         )
         if gantt_path:
@@ -140,8 +140,8 @@ def main():
             result,
             resource_list_init,
             getattr(TIR_Pyhop.FINAL_STATE, 'Resource_List', []),
-            case_dir,
-            output_name='briefing_%s_%s.txt' % (task_type, output_stamp),
+            result_dir,
+            output_name='briefing_%s.txt' % task_type,
             task_type=task_type,
             base_time=RT_BASE_TIME,
         )

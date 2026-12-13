@@ -13,6 +13,7 @@ from process_module.temporal_process import (
 )
 import htn_planner.TIR_Pyhop as TIR_Pyhop
 import resource_rules
+from path_service import MoveRequest, PathReservation, PositionOccupancy
 
 
 RULES = resource_rules.get_rules()
@@ -73,6 +74,112 @@ def resource_rank(state, resource, st, duration=1):
     if start is None:
         return (1, float('inf'), resource.resource_id)
     return (0, start, resource.resource_id)
+
+
+# ---------------------------------------------------------------------------
+# 路径层调用
+# ---------------------------------------------------------------------------
+
+def _wing_state(state, ac):
+    info = state.aircraft[ac]
+    return 'spread' if info.get('wing_mode') else 'folded'
+
+
+def _occupied_positions(state):
+    out = []
+    for pos, owner in getattr(state, 'slot_owner', {}).items():
+        if owner is None:
+            continue
+        info = state.aircraft[owner]
+        out.append(PositionOccupancy(
+            position_id=pos,
+            aircraft_id=owner,
+            aircraft_type=info.get('type'),
+            aircraft_size=info.get('type'),
+            wing_state=_wing_state(state, owner),
+            heading=None,
+        ))
+    return tuple(out)
+
+
+def _existing_path_reservations(state):
+    out = []
+    for segment_id, items in getattr(state, 'path_reservations', {}).items():
+        for item in items:
+            out.append(PathReservation(
+                request_id=item['request_id'],
+                segment_id=segment_id,
+                start=float(item['start']),
+                end=float(item['end']),
+                move_mode=item['move_mode'],
+                aircraft_id=item['aircraft_id'],
+                footprint=tuple(item.get('footprint', ())),
+            ))
+    return tuple(out)
+
+
+def _build_move_request(state, ac, move_mode, from_pos, to_pos, start, st):
+    info = state.aircraft[ac]
+    request_id = '%s:%s:%s->%s:%s' % (
+        getattr(state, 'task_type', 'T'), ac, from_pos, to_pos, st,
+    )
+    return MoveRequest(
+        request_id=request_id,
+        layout_version=getattr(state, 'layout_version', 'deck_v1'),
+        move_mode=move_mode,
+        from_pos=from_pos,
+        to_pos=to_pos,
+        aircraft_id=ac,
+        aircraft_type=info.get('type', ''),
+        aircraft_size=info.get('type', ''),
+        wing_state=_wing_state(state, ac),
+        earliest_start=float(start),
+        tug_type='TUG_BAR' if move_mode == 'tow' else None,
+        tug_count=1 if move_mode == 'tow' else 0,
+        occupied_positions=_occupied_positions(state),
+        path_reservations=_existing_path_reservations(state),
+    )
+
+
+def _commit_path_reservations(state, request, result):
+    for segment in result.segments:
+        state.path_reservations.setdefault(segment.segment_id, []).append({
+            'request_id': request.request_id,
+            'start': segment.enter_time,
+            'end': segment.exit_time,
+            'move_mode': request.move_mode,
+            'aircraft_id': request.aircraft_id,
+            'footprint': tuple(segment.footprint),
+        })
+
+
+def estimate_move_duration(state, ac, move_mode, from_pos, to_pos, start, st):
+    """调用路径层；不可行返回 None。
+
+    第一版只消费 duration；segments 写入 state.path_reservations，
+    为后续路径冲突检查保留。
+    """
+    service = getattr(state, 'path_service', None)
+    if service is None:
+        return {'self': 180.0, 'tow': 600.0}.get(move_mode)
+
+    request = _build_move_request(
+        state, ac, move_mode, from_pos, to_pos, start, st,
+    )
+    result = service.estimate(request)
+
+    if not result.feasible:
+        return None
+    if not result.path:
+        raise ValueError('path service returned empty path for %s' % request.request_id)
+    if result.duration <= 0:
+        raise ValueError('path service returned non-positive duration for %s'
+                         % request.request_id)
+    if result.earliest_start is not None and result.earliest_start > start + 1e-9:
+        return None
+
+    _commit_path_reservations(state, request, result)
+    return float(result.duration)
 
 
 # ---------------------------------------------------------------------------
@@ -863,7 +970,10 @@ def SelfTransfer(state, ac, to, st=None, et=None, resource=None):
     if start is None:
         return False, [], 0
 
-    duration = 180
+    duration = estimate_move_duration(state, ac, 'self', frm, to, start, st)
+    if duration is None:
+        return False, [], 0
+
     frm_res.update_timeline(start, float('inf'), -1)
     to_res.update_timeline(start, float('inf'), 1)
     state.slot_owner[frm] = None
@@ -882,14 +992,13 @@ def TowTransfer(state, ac, to, st=None, et=None, resource=None):
     is_takeoff = p_transfer_target(state, to)
 
     if is_takeoff:
-        # T2 起飞调运：检查可出、型号匹配、已保障
+        # T2 起飞调运：只检查物理转移和架次占用。
+        # 加油/挂弹/惯导属于后续保障，不在牵引转移里判断。
         if p_assigned(state, ac):
             return False, [], 0
         if not p_can_exit(state, ac):
             return False, [], 0
         if not p_type_match(state, ac, to):
-            return False, [], 0
-        if not (p_fueled(state, ac) and p_armed(state, ac) and p_ins_aligned(state, ac)):
             return False, [], 0
 
     frm = state.aircraft[ac]['pos']
@@ -902,7 +1011,10 @@ def TowTransfer(state, ac, to, st=None, et=None, resource=None):
     if start is None:
         return False, [], 0
 
-    duration = 600
+    duration = estimate_move_duration(state, ac, 'tow', frm, to, start, st)
+    if duration is None:
+        return False, [], 0
+
     frm_res.update_timeline(start, float('inf'), -1)
     to_res.update_timeline(start, float('inf'), 1)
     state.slot_owner[frm] = None

@@ -17,6 +17,8 @@ import json
 import os
 from typing import Any
 
+import deck_map
+
 
 DEFAULT_RULE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'rules')
 
@@ -317,7 +319,24 @@ def load_rules(rule_dir=None):
 _CACHE = {}
 
 
+def _use_map_rules():
+    source = os.environ.get('RULES_SOURCE') or os.environ.get('SCENARIO_SOURCE', 'map')
+    return source.lower() != 'legacy'
+
+
+def load_map_rules():
+    """从甲板地图生成规则（默认来源）。"""
+    scene = deck_map.load_deck_map()
+    return ResourceRules(deck_map.rules_from_scene(scene))
+
+
 def get_rules(rule_dir=None):
+    if rule_dir is None and _use_map_rules():
+        key = '__deck_map__'
+        if key not in _CACHE:
+            _CACHE[key] = load_map_rules()
+        return _CACHE[key]
+
     key = rule_dir or DEFAULT_RULE_DIR
     if key not in _CACHE:
         _CACHE[key] = load_rules(rule_dir)
@@ -325,7 +344,9 @@ def get_rules(rule_dir=None):
 
 
 def reload_rules(rule_dir=None):
-    """改完 JSON 后调用，丢弃缓存重新读取。"""
+    """丢弃缓存，重新读取地图或规则目录。"""
+    if rule_dir is None and _use_map_rules():
+        _CACHE.pop('__deck_map__', None)
     key = rule_dir or DEFAULT_RULE_DIR
     _CACHE.pop(key, None)
     return get_rules(rule_dir)
