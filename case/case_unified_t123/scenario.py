@@ -26,16 +26,11 @@ def _reusable(resource_id, kind, capacity=1):
     )
 
 
-AIRCRAFT_SPECS = {
-    'A01': {'type': 'A', 'power': '270V'},
-    'A02': {'type': 'A', 'power': '270V'},
-    'B01': {'type': 'B', 'power': '115V'},
-    'B02': {'type': 'B', 'power': '115V'},
-    'B03': {'type': 'B', 'power': '115V'},
-    'B04': {'type': 'B', 'power': '115V'},
-    'B05': {'type': 'B', 'power': '115V'},
-    'B06': {'type': 'B', 'power': '115V'},
-}
+AIRCRAFT_SPECS = {}
+for _i in range(1, 10):
+    AIRCRAFT_SPECS['A%02d' % _i] = {'type': 'A', 'power': '270V'}
+for _i in range(1, 19):
+    AIRCRAFT_SPECS['B%02d' % _i] = {'type': 'B', 'power': '115V'}
 
 
 def build_state(task_type='T3', map_path=None):

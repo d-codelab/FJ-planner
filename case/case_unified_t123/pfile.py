@@ -6,6 +6,8 @@
 """
 
 import copy
+import json
+import math
 import os
 import sys
 import time
@@ -20,6 +22,7 @@ import domain
 import scenario
 import state_input
 import task_input
+import takeoff_order
 import htn_planner.TIR_Pyhop as TIR_Pyhop
 import htn_planner.plan_utils as utils
 from process_module.temporal_process import TemporalConstraint
@@ -27,7 +30,7 @@ from process_module.temporal_process import TemporalConstraint
 
 # ====== 在这里选择任务 ======
 # 可选：'T1' / 'T2' / 'T3'
-TASK_TYPE = 'T1'
+TASK_TYPE = 'T3'
 
 # ====== 简令基准时刻：规划基准时间 RT 对应的业务时间，格式要求 HH:MM ======
 RT_BASE_TIME = '06:00'
@@ -61,6 +64,53 @@ def build_root(task_type, state):
     }
 
 
+def _timeline_json(timeline):
+    return [
+        [qty, None if math.isinf(t) else t]
+        for qty, t in timeline
+    ]
+
+
+def export_result_json(task_type, makespan, result, init_resources, final_resources,
+                       output_dir, base_time, takeoff_order_data=None):
+    payload = {
+        'task_type': task_type,
+        'makespan': makespan,
+        'base_time': base_time,
+        'actions': [
+            {
+                'name': item[0],
+                'params': list(item[1:-2]),
+                'start': item[-2],
+                'end': item[-1],
+            }
+            for item in result
+        ],
+        'resources_init': [
+            {
+                'resource_id': r.resource_id,
+                'resource_kind': r.resource_kind,
+                'quantity_timeline': _timeline_json(r.quantity_timeline),
+            }
+            for r in init_resources
+        ],
+        'resources_final': [
+            {
+                'resource_id': r.resource_id,
+                'resource_kind': r.resource_kind,
+                'quantity_timeline': _timeline_json(r.quantity_timeline),
+            }
+            for r in final_resources
+        ],
+    }
+    if takeoff_order_data is not None:
+        payload['takeoff_order'] = takeoff_order_data
+    path = os.path.join(output_dir, 'result_%s.json' % task_type)
+    with open(path, 'w', encoding='utf-8') as f:
+        json.dump(payload, f, ensure_ascii=False, indent=2)
+    return path
+
+
 def main():
     task_type = TASK_TYPE.upper()
     if task_type not in ('T1', 'T2', 'T3'):
@@ -75,10 +125,33 @@ def main():
     root = build_root(task_type, state)
     constraints = [
         TemporalConstraint('T_st', 'RT', 0),
-        TemporalConstraint('RT', 'T_et', 20000),
+        TemporalConstraint('RT', 'T_et', 40000),
     ]
 
     print('任务类型:', task_type)
+
+    result_dir = os.path.join(case_dir, 'result')
+    os.makedirs(result_dir, exist_ok=True)
+
+    # 搜索日志：默认写 result/plan_T*.log；PLAN_LOG=0 关闭，PLAN_LOG=路径 可指定文件。
+    log_env = os.environ.get('PLAN_LOG', 'auto').strip()
+    if log_env.lower() in ('0', 'off', 'false', 'none'):
+        plan_log = None
+    elif log_env and log_env.lower() not in ('auto', '1', 'on', 'true'):
+        plan_log = log_env
+    else:
+        plan_log = os.path.join(result_dir, 'plan_%s.log' % task_type)
+    log_detail = os.environ.get('PLAN_LOG_DETAIL', '0').lower() in (
+        '1', 'true', 'on', 'yes')
+    try:
+        log_every = int(os.environ.get('PLAN_LOG_EVERY', '200'))
+    except ValueError:
+        log_every = 200
+    max_nodes_text = os.environ.get('PLAN_MAX_NODES', '').strip()
+    max_nodes = int(max_nodes_text) if max_nodes_text else None
+    if plan_log:
+        print('搜索日志:', plan_log)
+
     start_time = time.time()
     try:
         result = TIR_Pyhop.plan(
@@ -86,6 +159,10 @@ def main():
             [root],
             constraints,
             verbose=int(os.environ.get('PLAN_VERBOSE', '0')),
+            log_path=plan_log,
+            log_detail=log_detail,
+            log_every=log_every,
+            max_nodes=max_nodes,
         )
     except NotImplementedError as exc:
         print('规划器暂不支持该任务：', exc)
@@ -94,11 +171,33 @@ def main():
     elapsed = time.time() - start_time
 
     print('\n** TimeCost: %.4f s' % elapsed)
+    if plan_log:
+        print('** 搜索日志:', plan_log)
     if not result:
         print('规划失败')
         return
 
-    print('** Makespan:', utils.get_finished_time(result))
+    makespan = utils.get_finished_time(result)
+    print('** Makespan:', makespan)
+
+    takeoff_order_data = None
+    if task_type == 'T2':
+        try:
+            takeoff_order_data = takeoff_order.build_takeoff_order(
+                TIR_Pyhop.FINAL_STATE,
+                task_input.T2_TAKEOFF_ORDER,
+                zone_priority=task_input.T2_ZONE_PRIORITY,
+            )
+        except ValueError as exc:
+            print('** 起飞顺序生成失败:', exc)
+        else:
+            print('** 起飞顺序:')
+            for item in takeoff_order_data['details']:
+                print('  %2d. %s (%s, %s, %s)' % (
+                    item['order'], item['aircraft'], item['type'],
+                    item['zone'], item['position'],
+                ))
+
     print('** 动作 **')
     for item in result:
         print(item)
@@ -108,47 +207,16 @@ def main():
         print('%s: %s' % (resource.resource_id, resource.quantity_timeline))
 
     # 所有可视化结果统一放在 case/result 目录，按任务固定文件名覆盖。
-    result_dir = os.path.join(case_dir, 'result')
-    os.makedirs(result_dir, exist_ok=True)
-
-    # 生成“最后一次运行结果”的甘特图（独立工具，规划器本身不依赖它）。
-    # PLAN_GANTT=0 可关闭；matplotlib 缺失时只提示，不影响规划结果。
-    try:
-        from utils.gantt_visualize_unified import visualize_gantt
-
-        final_resources = getattr(TIR_Pyhop.FINAL_STATE, 'Resource_List', [])
-        gantt_path = visualize_gantt(
-            result,
-            resource_list_init,
-            final_resources,
-            result_dir,
-            output_name='gantt_%s.png' % task_type,
-            task_type=task_type,
-        )
-        if gantt_path:
-            print('** 甘特图:', gantt_path)
-    except Exception as exc:  # 可视化失败不应影响规划结果
-        print('** 甘特图生成失败:', exc)
-
-    # 生成“最后一次运行结果”的简令（独立工具，规划器本身不依赖它）。
-    # 基准时刻由本文件的 RT_BASE_TIME 显式传入。
-    # 增加 `write_file=False` 时返回文本。
-    try:
-        from utils.briefing_generate_unified import generate_briefing
-
-        briefing_path = generate_briefing(
-            result,
-            resource_list_init,
-            getattr(TIR_Pyhop.FINAL_STATE, 'Resource_List', []),
-            result_dir,
-            output_name='briefing_%s.txt' % task_type,
-            task_type=task_type,
-            base_time=RT_BASE_TIME,
-        )
-        if briefing_path:
-            print('** 简令:', briefing_path)
-    except Exception as exc:  # 简令失败不应影响规划结果
-        print('** 简令生成失败:', exc)
+    final_resources = getattr(TIR_Pyhop.FINAL_STATE, 'Resource_List', [])
+    result_path = export_result_json(
+        task_type, makespan, result, resource_list_init, final_resources,
+        result_dir, RT_BASE_TIME, takeoff_order_data=takeoff_order_data,
+    )
+    print('** 结果JSON:', result_path)
+    viewer_path = os.path.join(case_dir, 'tools', 'report_viewer.html')
+    print('** 甘特图/简令：用浏览器打开 %s，导入 result_%s.json 即可生成。' % (
+        viewer_path, task_type,
+    ))
 
 
 if __name__ == '__main__':

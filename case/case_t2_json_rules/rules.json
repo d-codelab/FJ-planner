@@ -1,0 +1,31 @@
+{
+  "default_rule": "slot_by_depth",
+  "rules": {
+    "slot_by_depth": {
+      "filters": [
+        {"field": "role", "op": "eq", "value": "target"}
+      ],
+      "sort": [
+        {"field": "depth", "order": "asc"}
+      ],
+      "shuffle": false
+    },
+    "slot_random": {
+      "filters": [
+        {"field": "role", "op": "eq", "value": "target"}
+      ],
+      "sort": [],
+      "shuffle": true
+    },
+    "slot_available_depth": {
+      "filters": [
+        {"field": "role", "op": "eq", "value": "target"},
+        {"field": "available", "op": "eq", "value": true}
+      ],
+      "sort": [
+        {"field": "depth", "order": "asc"}
+      ],
+      "shuffle": false
+    }
+  }
+}

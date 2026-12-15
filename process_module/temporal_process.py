@@ -76,6 +76,23 @@ class FloydWarshall:
             self._initialize_from_other(other)
         else:
             self._initialize_empty()
+
+    def __deepcopy__(self, memo):
+        """快速深拷贝：距离矩阵只包含不可变浮点数，按行复制即可。"""
+        cls = self.__class__
+        result = cls.__new__(cls)
+        memo[id(self)] = result
+        result.stn = copy.deepcopy(self.stn, memo)
+        result.distance_matrix = {
+            row_key: row.copy()
+            for row_key, row in self.distance_matrix.items()
+        }
+        result.nodes = set(self.nodes)
+        result.temporal_constraints = list(self.temporal_constraints)
+        result.consistent = self.consistent
+        result.earliest_solution = dict(self.earliest_solution)
+        result.latest_solution = dict(self.latest_solution)
+        return result
     
     def _initialize_from_stn(self, stn):
         """从STN初始化"""
@@ -159,14 +176,15 @@ class FloydWarshall:
                 return True
         return False
 
-    def incremental_check_consistency(self, new_constraints):
+    def incremental_check_consistency(self, new_constraints, restore_on_failure=True):
         """
         增量检测一致性
-        :param new_constraints: 新的时态约束列表
-        :return: 是否一致
+
+        :param restore_on_failure: 失败时是否恢复原网络。规划器在临时的
+            branch_state 上检查时传 False，失败后分支会直接丢弃，可省去
+            整张距离矩阵的备份拷贝。
         """
-        # 备份当前状态，供回溯使用
-        old_state = FloydWarshall(other=self)
+        old_state = FloydWarshall(other=self) if restore_on_failure else None
         
         # 预处理新约束以移除冗余
         filtered_constraints = self._filter_redundant_constraints(new_constraints)
@@ -178,7 +196,8 @@ class FloydWarshall:
         # 运行Floyd-Warshall增量传播新约束
         if not self._propagate_constraints_incrementally(filtered_constraints):
             self.stn.set_consistent(-1)
-            self.restore_from(old_state)
+            if old_state is not None:
+                self.restore_from(old_state)
             return False
         
         # STN仍然一致
@@ -220,14 +239,14 @@ class FloydWarshall:
         
         return True
     
-    def full_check_consistency(self, new_constraints):
+    def full_check_consistency(self, new_constraints, restore_on_failure=True):
         """
         完整一致性检验，时间复杂度为O(n^3)
-        :param new_constraints: 新的时态约束列表
-        :return: 是否一致
+
+        :param restore_on_failure: 失败时是否恢复原网络。
         """
         # 备份当前状态，供回溯使用
-        old_state = FloydWarshall(other=self)
+        old_state = FloydWarshall(other=self) if restore_on_failure else None
         
         # 预处理新约束以移除冗余
         filtered_constraints = self._filter_redundant_constraints(new_constraints)
@@ -239,7 +258,8 @@ class FloydWarshall:
         # 运行Floyd-Warshall算法传播新约束
         if not self._propagate_constraints_fully():
             self.stn.set_consistent(-1)
-            self.restore_from(old_state)
+            if old_state is not None:
+                self.restore_from(old_state)
             return False
         
         # STN仍然一致
@@ -428,6 +448,18 @@ class SimpleTemporalNetwork:
         self.temporal_constraints = []
         self.earliest_solution = {}
         self.latest_solution = {}
+
+    def __deepcopy__(self, memo):
+        cls = self.__class__
+        result = cls.__new__(cls)
+        memo[id(self)] = result
+        result.nodes = list(self.nodes)
+        result.consistent = self.consistent
+        # TemporalConstraint 创建后不再修改，可共享引用。
+        result.temporal_constraints = list(self.temporal_constraints)
+        result.earliest_solution = dict(self.earliest_solution)
+        result.latest_solution = dict(self.latest_solution)
+        return result
     
     def get_nodes(self):
         """获取所有节点"""
@@ -472,11 +504,13 @@ def initialize_temporal_network(constraints):
     return result, floyd_warshall
 
 
-def check_consistency(floyd_warshall, new_constraints, default_check_type='incremental'):
+def check_consistency(floyd_warshall, new_constraints, default_check_type='incremental',
+                      restore_on_failure=True):
     """
     对外接口函数：时态一致性检查
     :param floyd_warshall: FloydWarshall对象
     :param new_constraints: 新约束列表
+    :param restore_on_failure: 失败时是否恢复原网络；规划器传 False
     :return: (是否一致, FloydWarshall对象)
     """
     # 检查并添加新的节点
@@ -485,9 +519,11 @@ def check_consistency(floyd_warshall, new_constraints, default_check_type='incre
         floyd_warshall.stn.add_node(constraint.time_point2)
     
     if default_check_type == 'incremental':
-        result = floyd_warshall.incremental_check_consistency(new_constraints)
+        result = floyd_warshall.incremental_check_consistency(
+            new_constraints, restore_on_failure=restore_on_failure)
     else:
-        result = floyd_warshall.full_check_consistency(new_constraints)
+        result = floyd_warshall.full_check_consistency(
+            new_constraints, restore_on_failure=restore_on_failure)
     return result, floyd_warshall
 
 

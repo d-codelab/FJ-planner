@@ -1,10 +1,12 @@
 import copy
 import datetime
+import sys
 from htn_planner.plan_utils import (
     print_goal, print_methods, print_operators, print_state)
 import process_module.temporal_process as temporal_process
 import process_module.resource_process as resource_process
 from process_module.temporal_process import TemporalConstraint
+from htn_planner.search_log import SearchLog, SearchLimitExceeded
 
 
 """带时态和资源的规划算法版本（偏序规划 Partial-Order Planning）- 非随机，按照输入顺序规划"""
@@ -15,6 +17,12 @@ BACKTRACK_STATS = {
     'resource': 0,
     'instantiation': 0,
 }
+_SEARCH_LOG = None
+
+
+def _log_failure(depth, task, reason, detail=''):
+    if _SEARCH_LOG is not None:
+        _SEARCH_LOG.failure(depth, task, reason, detail)
 
 
 ############################################################
@@ -167,36 +175,66 @@ def is_eligible(task, remaining_tasks, stn):
 ############################################################
 # The actual planner
 
-def plan(state, tasks, temporal_constraints,  verbose=1):
+def plan(state, tasks, temporal_constraints,  verbose=1, log_path=None,
+         log_detail=False, log_every=200, max_nodes=None):
     """
-    规划搜索入口（偏序规划版本）
+    规划搜索入口（偏序规划版本）。
+
+    log_path: 非空时把搜索过程实时写入该文件。
+    max_nodes: 与日志配合，节点数超过限制时停止搜索并返回 False。
     """
-    global FINAL_STATE
+    global FINAL_STATE, _SEARCH_LOG
     FINAL_STATE = None
     reset_backtrack_stats()
     _reject_resource_events(tasks)
+    if sys.getrecursionlimit() < 10000:
+        sys.setrecursionlimit(10000)
 
-    if verbose > 0:
-        print('** hop, verbose={}: **\n   state = {}\n   tasks = {}'.format(verbose, state.__name__, tasks))
+    log = None
+    if log_path:
+        log = SearchLog(
+            log_path,
+            summary_every=log_every,
+            detail=log_detail,
+            max_nodes=max_nodes,
+        )
+        log.header(
+            getattr(state, '__name__', str(state)),
+            getattr(state, 'task_type', ''),
+            len(tasks),
+        )
+    previous_log = _SEARCH_LOG
+    _SEARCH_LOG = log
 
-    # 初始时态约束网络检查，如果初始时态网络不一致，则直接返回不进行规划。
-    stn_consistency, init_stn = temporal_process.initialize_temporal_network(temporal_constraints)
-    if not stn_consistency:
-        raise ValueError("The initial temporal constraints network is inconsistent.")
-    state.stn = init_stn
-    # 开始任务规划（不再传递 all_constraints，时态状态由 init_stn 完整承载）
-    result = seek_plan(
-        state, tasks,  [], 0, verbose)
+    try:
+        if verbose > 0:
+            print('** hop, verbose={}: **\n   state = {}\n   tasks = {}'.format(verbose, state.__name__, tasks))
 
-    if result is False or result is None:
-        print('** Planning Failed: No solution found. **')
-        return False
+        # 初始时态约束网络检查，如果初始时态网络不一致，则直接返回不进行规划。
+        stn_consistency, init_stn = temporal_process.initialize_temporal_network(temporal_constraints)
+        if not stn_consistency:
+            raise ValueError("The initial temporal constraints network is inconsistent.")
+        state.stn = init_stn
+        # 开始任务规划（不再传递 all_constraints，时态状态由 init_stn 完整承载）
+        try:
+            result = seek_plan(state, tasks, [], 0, verbose)
+        except SearchLimitExceeded as exc:
+            print('** Planning stopped: %s' % exc)
+            if log is not None:
+                log.failure(0, {'TaskName': 'PLAN'}, 'max_nodes_exceeded', str(exc))
+                log.finish('limit_exceeded')
+            return False
 
-    if FINAL_STATE.stn.if_temporal_plan():
-        time_nodes_values = FINAL_STATE.stn.find_earliest_solution()
-        if not time_nodes_values:
-            raise ValueError("The planning problem has no solution because temporal network is inconsistent.")
-        else:
+        if result is False or result is None:
+            print('** Planning Failed: No solution found. **')
+            if log is not None:
+                log.finish('failed')
+            return False
+
+        if FINAL_STATE.stn.if_temporal_plan():
+            time_nodes_values = FINAL_STATE.stn.find_earliest_solution()
+            if not time_nodes_values:
+                raise ValueError("The planning problem has no solution because temporal network is inconsistent.")
             format_result = []
             print('** Plan Solution **')
             for act in result:
@@ -210,14 +248,22 @@ def plan(state, tasks, temporal_constraints,  verbose=1):
                     backtrack_stats['temporal'], backtrack_stats['resource'],
                     backtrack_stats['instantiation'], backtrack_stats['total']
                 ))
+            if log is not None:
+                log.finish('success', len(result))
             return format_result
-    else:
-        format_result = []
-        print('** Plan Solution **')
-        for act in result:
-            format_result.append((act['TaskName'], *act['Parameters']))
-            print((act['TaskName'], *act['Parameters']))
-        return format_result
+        else:
+            format_result = []
+            print('** Plan Solution **')
+            for act in result:
+                format_result.append((act['TaskName'], *act['Parameters']))
+                print((act['TaskName'], *act['Parameters']))
+            if log is not None:
+                log.finish('success', len(result))
+            return format_result
+    finally:
+        if log is not None:
+            log.close()
+        _SEARCH_LOG = previous_log
 
 
 def _reject_resource_events(tasks):
@@ -322,6 +368,7 @@ def _apply_candidate(state, task, operator, binding, declared_duration,
         declared_duration = task.get('Duration')
         if declared_duration is None:
             print('** [ResourceBinding] task {} missing Duration **'.format(task['TaskName']))
+            _log_failure(depth, task, 'missing_duration')
             return False 
 
         earliest_can_start = temporal_process.get_earliest_can_start_time(branch_state.stn, task.get('StartTime'))
@@ -337,6 +384,7 @@ def _apply_candidate(state, task, operator, binding, declared_duration,
         # 找不到可用资源区间，触发回溯
         if deal_result is False:
             record_resource_backtrack()
+            _log_failure(depth, task, 'resource_unavailable')
             if verbose > 2:
                 print('depth {} task {} no available resource'.format(depth, task['TaskName']))
             return False 
@@ -345,9 +393,10 @@ def _apply_candidate(state, task, operator, binding, declared_duration,
 
         # 检查资源产生的时态约束是否一致，不一致则发生回溯
       
-        stn_consistency, branch_state.stn = temporal_process.check_consistency( branch_state.stn, res_constraints)
+        stn_consistency, branch_state.stn = temporal_process.check_consistency( branch_state.stn, res_constraints, restore_on_failure=False)
         if not stn_consistency:
             record_resource_backtrack()
+            _log_failure(depth, task, 'resource_temporal_inconsistent')
             return False 
 
         bound_params = list(bound_params)
@@ -355,6 +404,7 @@ def _apply_candidate(state, task, operator, binding, declared_duration,
             ids = selection.get(kind) or []
             if not ids:
                 record_resource_backtrack()
+                _log_failure(depth, task, 'resource_binding_empty', kind)
                 return False 
             bound_params[index] = ids[0]
 
@@ -365,6 +415,7 @@ def _apply_candidate(state, task, operator, binding, declared_duration,
         )
         # Step1：前提条件不满足，直接失败，交由上层换任务
         if not new_state:
+            _log_failure(depth, task, 'operator_precondition_failed')
             if verbose > 2:
                 print('depth {} operator {} preconditions failed'.format(depth, task['TaskName']))
             return False 
@@ -373,12 +424,15 @@ def _apply_candidate(state, task, operator, binding, declared_duration,
         if abs(duration - declared_duration) > 1e-9:
             print('** [ResourceBinding] task {} duration {} != declared {} **'.format(
                 task['TaskName'], duration, declared_duration))
+            _log_failure(depth, task, 'duration_mismatch',
+                         '%s != %s' % (duration, declared_duration))
             return False 
 
         # Step2：检查时态约束一致性（默认采用增量时态一致性检测），不一致则发生回溯
-        stn_consistency, new_state.stn = temporal_process.check_consistency(new_state.stn, new_constraints)
+        stn_consistency, new_state.stn = temporal_process.check_consistency(new_state.stn, new_constraints, restore_on_failure=False)
         if not stn_consistency:
             record_temporal_backtrack()
+            _log_failure(depth, task, 'temporal_inconsistent')
             return False 
 
         planned_task = dict(task)
@@ -400,15 +454,17 @@ def _apply_candidate(state, task, operator, binding, declared_duration,
 
         # Step1：前提条件不满足，直接失败，交由上层换任务
         if not new_state:
+            _log_failure(depth, task, 'operator_precondition_failed')
             if verbose > 2:
                 print('depth {} operator {} preconditions failed'.format(depth, task['TaskName']))
             return False 
 
         # Step2：检查时态约束一致性（默认采用增量时态一致性检测），不一致则发生回溯
          
-        stn_consistency, new_state.stn = temporal_process.check_consistency(new_state.stn, new_constraints)
+        stn_consistency, new_state.stn = temporal_process.check_consistency(new_state.stn, new_constraints, restore_on_failure=False)
         if not stn_consistency:
             record_temporal_backtrack()
+            _log_failure(depth, task, 'temporal_inconsistent')
             if verbose > 2:
                 print('depth {} operator {} temporal inconsistency'.format(depth, task['TaskName']))
             return False 
@@ -426,15 +482,17 @@ def _apply_candidate(state, task, operator, binding, declared_duration,
             # 找不到可用资源区间，触发回溯
             if deal_result is False:
                 record_resource_backtrack()
+                _log_failure(depth, task, 'resource_unavailable')
                 if verbose > 2:
                     print('depth {} operator {} no available resource slot'.format(depth, task['TaskName']))
                 return False
 
             res_constraints, selection = deal_result
             # 检查资源产生的时态约束是否一致，不一致则发生回溯
-            stn_consistency, new_state.stn = temporal_process.check_consistency(new_state.stn, res_constraints)
+            stn_consistency, new_state.stn = temporal_process.check_consistency(new_state.stn, res_constraints, restore_on_failure=False)
             if not stn_consistency:
                 record_resource_backtrack()
+                _log_failure(depth, task, 'resource_temporal_inconsistent')
                 if verbose > 2:
                     print('depth {} operator {} resource temporal inconsistency'.format(depth, task['TaskName']))
                 return False
@@ -475,6 +533,9 @@ def search_operators(state, task, remaining_tasks, plan, depth, verbose):
 
     candidates = _build_candidates(state, task)
     if not candidates:
+        specs = task.get('Instantiation') or ()
+        rule = '{}'.format(specs[0].get('rule')) if specs else ''
+        _log_failure(depth, task, 'no_instantiation_candidate', rule)
         if verbose > 2:
             print('depth {} task {} has no instantiation candidate'.format(
                 depth, task['TaskName']))
@@ -511,6 +572,8 @@ def search_operators(state, task, remaining_tasks, plan, depth, verbose):
             print('depth {} task {} candidate {} failed'.format(
                 depth, task['TaskName'], i + 1))
 
+    _log_failure(depth, task, 'all_candidates_failed',
+                 'candidates=%d' % len(candidates))
     if verbose > 2:
         print('depth {} task {} all {} candidates failed'.format(
             depth, task['TaskName'], len(candidates)))
@@ -540,16 +603,19 @@ def search_methods(state, task, remaining_tasks, plan, depth, verbose):
             print('depth {} new tasks: {}'.format(depth, subtasks))
 
         if subtasks is False:
+            _log_failure(depth, task, 'method_returned_false', method.__name__)
             continue
 
         _reject_resource_events(subtasks)
 
         # 检查方法分解产生的时态约束是否一致，若不一致则发生回溯（任务分解产生的时态约束一定一致，这里是为了维护增量时态网络）
      
-        stn_consistency, branch_state.stn = temporal_process.check_consistency(branch_state.stn, new_constraints)
+        stn_consistency, branch_state.stn = temporal_process.check_consistency(branch_state.stn, new_constraints, restore_on_failure=False)
 
         if not stn_consistency:
             record_temporal_backtrack()
+            _log_failure(depth, task, 'method_temporal_inconsistent',
+                         method.__name__)
             if verbose > 2:
                 print('depth {} method decomposition temporal inconsistency'.format(depth))
             continue
@@ -564,6 +630,7 @@ def search_methods(state, task, remaining_tasks, plan, depth, verbose):
             return solution
 
     # 所有分解方法均失败
+    _log_failure(depth, task, 'method_all_decompositions_failed')
     if verbose > 2:
         print('depth {} method {} all decompositions failed'.format(depth, task['TaskName']))
     return False
@@ -577,6 +644,10 @@ def seek_plan(state, tasks,  plan, depth,   verbose=0):
     """
     if verbose > 1:
         print('depth {} tasks {}'.format(depth, tasks))
+
+    if _SEARCH_LOG is not None:
+        _SEARCH_LOG.tick()
+        _SEARCH_LOG.progress(depth, len(plan), len(tasks), get_backtrack_stats())
 
     # 终止条件：所有任务均已规划
     if tasks == []:
@@ -596,6 +667,9 @@ def seek_plan(state, tasks,  plan, depth,   verbose=0):
 
         found_eligible = True
         remaining_tasks = tasks[:i] + tasks[i+1:]
+
+        if _SEARCH_LOG is not None:
+            _SEARCH_LOG.note_task(task['TaskName'])
 
         if verbose > 1:
             print('depth {} trying task {}'.format(depth, task['TaskName']))
@@ -623,6 +697,12 @@ def seek_plan(state, tasks,  plan, depth,   verbose=0):
             print('depth {} task {} failed, trying next eligible task'.format(depth, task['TaskName']))
 
     # 没有任何可选任务（所有任务都有未完成前驱，或者都尝试失败）
+    _log_failure(
+        depth,
+        {'TaskName': 'SEEK'},
+        'no_eligible_task' if not found_eligible else 'all_eligible_tasks_failed',
+        'remaining=%d' % len(tasks),
+    )
     if verbose > 2:
         if not found_eligible:
             print('depth {} no eligible task found (all have unfinished predecessors)'.format(depth))

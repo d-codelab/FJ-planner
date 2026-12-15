@@ -1,42 +1,49 @@
-"""每个任务需要重新配置的 state。
-
-scenario.py 只负责固定场景（飞机规格、资源、覆盖关系）；
-task_input.py 只负责飞行计划/起飞顺序；
-本文件负责把任务输入落到 state 上的那部分：
-
-- 飞机初始位置
-- 该任务参与规划的工位范围
-- T1 的 inbound / landing_time
-- T2 的初始位置和 active slots；T2 不预设保障状态
-- T3 的 takeoff_time / landing_time 等
-
-工位布局以甲板地图为准。
-"""
-
+"""每个任务的初始布列和时间字段。"""
 
 TASK_STATE_INPUT = {
     'T1': {
-        # 4 架从空中回收，落到工位
+        # 27 架全部从空中回收；波次最后一架入库
         'initial_positions': {
-            'A01': 'AIR', 'A02': 'AIR',
+            'A01': 'AIR', 'A02': 'AIR', 'A03': 'AIR',
+            'A04': 'AIR', 'A05': 'AIR', 'A06': 'AIR',
+            'A07': 'AIR', 'A08': 'AIR', 'A09': 'AIR',
             'B01': 'AIR', 'B02': 'AIR', 'B03': 'AIR',
             'B04': 'AIR', 'B05': 'AIR', 'B06': 'AIR',
+            'B07': 'AIR', 'B08': 'AIR', 'B09': 'AIR',
+            'B10': 'AIR', 'B11': 'AIR', 'B12': 'AIR',
+            'B13': 'AIR', 'B14': 'AIR', 'B15': 'AIR',
+            'B16': 'AIR', 'B17': 'AIR', 'B18': 'AIR',
         },
     },
     'T2': {
-        # T2 初始停机位；地图和 legacy 场景都有的 P1-5~P1-12。
+        # 24 架：6 架 A 预置在 270V 保障位，其余 18 架在临时位。
         'initial_positions': {
-            'B01': 'P1-5', 'B02': 'P1-6', 'B03': 'P1-7',
-            'B04': 'P1-8', 'B05': 'P1-9', 'B06': 'P1-10',
-            'A01': 'P1-11', 'A02': 'P1-12',
+            # A 型全部预置在 270V 保障位，T2 直接跳过
+            'A01': 'P3-6', 'A02': 'P3-7', 'A03': 'P3-8',
+            'A04': 'P2-3', 'A05': 'P2-4', 'A06': 'P2-7',
+            'A07': 'P2-8',
+
+            # B 型在临时位，等待转到 115V 保障位
+            'B01': 'P1-8', 'B02': 'P1-9', 'B03': 'P1-10',
+            'B04': 'P1-11', 'B05': 'P1-12', 'B06': 'P1-13',
+            'B07': 'P1-14', 'B08': 'P1-15', 'B09': 'P1-16',
+            'B10': 'P1-17', 'B11': 'P1-18', 'B12': 'P1-19',
+            'B13': 'P1-20', 'B14': 'P1-21', 'B15': 'P1-22',
+            'B16': 'P1-23', 'B17': 'P1-24',
         },
     },
     'T3': {
-        # 3 架参与波次。B 型必须落在有 115V 的工位
+        # 24 架：初始布列同步自 T2 规划完成后的最终布列（result_T2.json）。
         'initial_positions': {
-            'A01': 'P1-5', 'B01': 'P1-3', 'A02': 'P1-7',
-            'B02': 'P1-4', 'B03': 'P1-8',
-            'B04': 'P1-9', 'B05': 'P1-10', 'B06': 'P1-11',
+            'A01': 'P3-6', 'A02': 'P3-7', 'A03': 'P3-8',
+            'A04': 'P2-3', 'A05': 'P2-4', 'A06': 'P2-7',
+            'A07': 'P2-8',
+            'B01': 'P2-5', 'B02': 'P3-4', 'B03': 'P1-5',
+            'B04': 'P1-6', 'B05': 'P2-6', 'B06': 'P3-5',
+            'B07': 'P3-3', 'B08': 'P1-4', 'B09': 'P3-1',
+            'B10': 'P1-26', 'B11': 'P2-1', 'B12': 'P1-2',
+            'B13': 'P3-2', 'B14': 'P1-1', 'B15': 'P2-2',
+            'B16': 'P1-3', 'B17': 'P1-7',
         },
     },
 }
@@ -47,11 +54,9 @@ def apply_task_state(state, task_type, task_input):
     config = TASK_STATE_INPUT[task_type]
     state.task_type = task_type
 
-    # 1. 初始位置和任务相关标志
     for ac, info in state.aircraft.items():
         info['pos'] = config['initial_positions'].get(ac, 'AIR')
 
-    # 3. T1：把飞行计划里的 inbound / landing_time 写进 state
     if task_type == 'T1':
         for wave in task_input.T1_WAVES:
             for item in wave['aircraft']:
@@ -59,11 +64,6 @@ def apply_task_state(state, task_type, task_input):
                 info['inbound'] = item['inbound']
                 info['landing_time'] = item['landing_time']
 
-    # 4. T2：不设起飞准备位，转移目标就是临时停机位。
-    #    需要哪些机型由 task_input.T2_TAKEOFF_ORDER 直接给出，
-    #    落到哪个位由规则里的进/出依赖决定，不需要在此做机型映射。
-
-    # 5. T3：把起飞/降落时间写进 state（方法也可以用波次里的值）
     if task_type == 'T3':
         for wave in task_input.T3_WAVE_PLAN:
             for item in wave['aircraft']:
@@ -71,7 +71,6 @@ def apply_task_state(state, task_type, task_input):
                 info['takeoff_time'] = item['takeoff_time']
                 info['landing_time'] = item['landing_time']
 
-    # 6. 根据初始位置重建占用和时间轴
     state.slot_owner = {pid: None for pid in state.position_resources}
     for ac, info in state.aircraft.items():
         pos = info['pos']

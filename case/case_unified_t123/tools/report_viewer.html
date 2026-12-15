@@ -1,0 +1,596 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>规划结果查看器</title>
+<style>
+  :root {
+    --bg: #f1f5f9;
+    --card: #ffffff;
+    --border: #e2e8f0;
+    --text: #0f172a;
+    --muted: #64748b;
+    --primary: #2563eb;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+  }
+  .page { max-width: 1320px; margin: 0 auto; padding: 24px 20px 48px; }
+  h1 { margin: 0 0 6px; font-size: 24px; }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 18px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 16px;
+    box-shadow: 0 4px 16px rgba(15, 23, 42, .04);
+  }
+  .uploader {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+  }
+  .uploader input[type=file] { display: none; }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 14px;
+    background: #fff;
+    color: var(--text);
+    cursor: pointer;
+    font-size: 13px;
+  }
+  .btn:hover { border-color: #94a3b8; }
+  .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .drop {
+    flex: 1;
+    min-width: 260px;
+    border: 1px dashed #94a3b8;
+    border-radius: 10px;
+    padding: 14px;
+    color: var(--muted);
+    text-align: center;
+    font-size: 13px;
+    background: #f8fafc;
+  }
+  .drop.drag { border-color: var(--primary); background: #eff6ff; }
+  .status { margin-top: 10px; font-size: 13px; color: var(--muted); }
+  .status.error { color: #dc2626; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+  .tab {
+    border: 1px solid var(--border);
+    background: #fff;
+    border-radius: 8px;
+    padding: 8px 14px;
+    cursor: pointer;
+    font-size: 14px;
+  }
+  .tab.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .panel { display: none; }
+  .panel.active { display: block; }
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .pill {
+    background: #f8fafc;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 12px;
+    color: #334155;
+  }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
+  .toolbar label { font-size: 13px; color: #334155; display: inline-flex; gap: 6px; align-items: center; }
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: #475569; margin: 8px 0 12px; }
+  .legend-item { display: inline-flex; align-items: center; gap: 5px; }
+  .legend-item i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+  .chart-wrap {
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: #fff;
+  }
+  .chart-wrap svg { display: block; min-width: 980px; width: 100%; height: auto; }
+  pre.briefing {
+    white-space: pre-wrap;
+    word-break: break-word;
+    margin: 0;
+    padding: 16px;
+    background: #0f172a;
+    color: #e2e8f0;
+    border-radius: 10px;
+    line-height: 1.75;
+    font-family: "Microsoft YaHei", "PingFang SC", monospace;
+    font-size: 13px;
+    max-height: 70vh;
+    overflow: auto;
+  }
+  .foot { color: #94a3b8; font-size: 12px; margin-top: 10px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>规划结果查看器</h1>
+  <div class="sub">导入 `result_T*.json`，在浏览器中直接生成甘特图和简令；不需要运行 Python 规划程序。</div>
+
+  <div class="card">
+    <div class="uploader">
+      <label class="btn primary" for="fileInput">选择 result JSON</label>
+      <input id="fileInput" type="file" accept=".json,application/json">
+      <div id="dropZone" class="drop">也可以把 result_T1.json / result_T2.json / result_T3.json 拖到这里</div>
+    </div>
+    <div id="status" class="status">请选择或拖入结果 JSON 文件。</div>
+  </div>
+
+  <div class="card">
+    <div class="tabs">
+      <button class="tab active" data-tab="ganttPanel">甘特图</button>
+      <button class="tab" data-tab="briefingPanel">简令</button>
+    </div>
+
+    <div id="ganttPanel" class="panel active">
+      <div id="meta" class="meta"></div>
+      <div class="toolbar">
+        <label><input id="showResources" type="checkbox"> 显示资源占用行</label>
+        <button class="btn" id="downloadGantt">下载甘特图 SVG</button>
+      </div>
+      <div id="ganttLegend" class="legend"></div>
+      <div class="chart-wrap"><div id="gantt"></div></div>
+      <div class="foot">横轴为相对规划时间（秒），悬停动作查看参数。</div>
+    </div>
+
+    <div id="briefingPanel" class="panel">
+      <div class="toolbar">
+        <button class="btn" id="downloadBriefing">下载简令 TXT</button>
+      </div>
+      <pre id="briefing" class="briefing">请先导入结果 JSON。</pre>
+    </div>
+  </div>
+</div>
+
+<script>
+const ACTION_COLORS = {
+  SetPower: '#64748b',
+  Refuel: '#0ea5e9',
+  Arm: '#f59e0b',
+  AlignINS: '#8b5cf6',
+  SpreadWings: '#14b8a6',
+  Land: '#ef4444',
+  SelfTransfer: '#22c55e',
+  TowTransfer: '#16a34a',
+  Takeoff: '#dc2626',
+  EnterHangar: '#475569'
+};
+const RESOURCE_COLOR = '#3b82f6';
+let currentData = null;
+let currentGanttSvg = '';
+let currentBriefing = '';
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#039;');
+}
+
+function naturalCompare(a, b) {
+  return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
+}
+
+function colorFor(name) {
+  return ACTION_COLORS[name] || '#334155';
+}
+
+function fmtTime(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '-';
+  return Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, '');
+}
+
+function parseBaseTime(text) {
+  const [h, m] = String(text || '06:00').split(':').map(Number);
+  return (h || 0) * 3600 + (m || 0) * 60;
+}
+
+function formatClock(relativeSeconds, baseSeconds) {
+  const totalMinutes = Math.floor((baseSeconds + Number(relativeSeconds || 0)) / 60);
+  const hours = ((Math.floor(totalMinutes / 60) % 24) + 24) % 24;
+  const minutes = ((totalMinutes % 60) + 60) % 60;
+  return String(hours).padStart(2, '0') + ':' + String(minutes).padStart(2, '0');
+}
+
+function parseTimeline(raw) {
+  return (raw || []).map(([qty, t]) => [Number(qty), t === null ? Infinity : Number(t)])
+    .sort((a, b) => a[1] - b[1]);
+}
+
+function quantityAt(timeline, moment) {
+  if (!timeline.length) return 0;
+  for (let i = 0; i < timeline.length - 1; i++) {
+    const t0 = timeline[i][1];
+    const [qNext, t1] = timeline[i + 1];
+    if (t0 <= moment && moment < t1) return qNext;
+  }
+  return timeline[timeline.length - 1][0];
+}
+
+function resourceTimelineMap(resources) {
+  const map = new Map();
+  for (const r of resources || []) {
+    map.set(r.resource_id, parseTimeline(r.quantity_timeline));
+  }
+  return map;
+}
+
+function clampTimeline(timeline, horizon) {
+  const points = timeline.map(([q, t]) => [
+    q,
+    Number.isFinite(t) ? Math.min(Math.max(t, 0), horizon) : horizon,
+  ]).sort((a, b) => a[1] - b[1]);
+  const merged = [];
+  for (const [q, t] of points) {
+    if (merged.length && Math.abs(t - merged[merged.length - 1][1]) < 1e-9) {
+      if (t >= horizon - 1e-9) continue;
+      merged[merged.length - 1] = [q, t];
+    } else {
+      merged.push([q, t]);
+    }
+  }
+  return merged;
+}
+
+function hasUsage(initialTimeline, finalTimeline, horizon) {
+  const initial = clampTimeline(initialTimeline, horizon);
+  const final = clampTimeline(finalTimeline, horizon);
+  const times = new Set([0, horizon]);
+  for (const p of initial.concat(final)) times.add(p[1]);
+  const boundary = [...times].sort((a, b) => a - b);
+  for (let i = 0; i < boundary.length - 1; i++) {
+    const moment = boundary[i];
+    if (quantityAt(initial, moment) - quantityAt(final, moment) > 1e-9) return true;
+  }
+  return false;
+}
+
+function usedResourceSegments(data, horizon) {
+  const initMap = resourceTimelineMap(data.resources_init);
+  const used = [];
+  for (const r of data.resources_final || []) {
+    const rid = r.resource_id;
+    const initRaw = initMap.get(rid) || [];
+    const finalRaw = parseTimeline(r.quantity_timeline);
+    if (!hasUsage(initRaw, finalRaw, horizon)) continue;
+
+    const initial = clampTimeline(initRaw, horizon);
+    const final = clampTimeline(finalRaw, horizon);
+    const times = new Set([0, horizon]);
+    for (const p of initial.concat(final)) times.add(p[1]);
+    const boundary = [...times].sort((a, b) => a - b);
+
+    const segments = [];
+    for (let i = 0; i < boundary.length - 1; i++) {
+      const t0 = boundary[i];
+      const t1 = boundary[i + 1];
+      const usedQty = quantityAt(initial, t0) - quantityAt(final, t0);
+      if (t1 > t0 && usedQty > 1e-9) {
+        const last = segments[segments.length - 1];
+        if (last && Math.abs(last.end - t0) < 1e-9) last.end = t1;
+        else segments.push({ start: t0, end: t1, used: usedQty });
+      }
+    }
+    used.push({ id: rid, kind: r.resource_kind || '', segments });
+  }
+  used.sort((a, b) => naturalCompare(a.id, b.id));
+  return used;
+}
+
+function assetOf(action) {
+  const params = action.params || [];
+  return params.length ? String(params[0]) : '任务';
+}
+
+function groupByAsset(actions) {
+  const groups = new Map();
+  for (const action of actions || []) {
+    const key = assetOf(action);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(action);
+  }
+  const rows = [];
+  for (const [key, list] of groups.entries()) {
+    list.sort((a, b) => a.start - b.start || a.end - b.end);
+    rows.push({ key, actions: list });
+  }
+  rows.sort((a, b) => naturalCompare(a.key, b.key));
+  return rows;
+}
+
+function niceStep(span) {
+  if (span <= 0) return 1;
+  const raw = span / 10;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  for (const f of [1, 2, 5, 10]) {
+    if (span / (f * mag) <= 10) return f * mag;
+  }
+  return 10 * mag;
+}
+
+function renderGantt(data) {
+  const actions = data.actions || [];
+  const makespan = Math.max(1, Number(data.makespan || 0), ...actions.map(a => Number(a.end || 0)));
+  const actionHorizon = Math.max(0, ...actions.map(a => Number(a.end || 0)));
+  const assetRows = groupByAsset(actions);
+  const showResources = document.getElementById('showResources').checked;
+  const resourceRows = showResources ? usedResourceSegments(data, actionHorizon) : [];
+
+  const left = 96;
+  const right = 130;
+  const rowHeight = 31;
+  const top = 42;
+  const bottom = 22;
+  const chartWidth = 1040;
+  const width = left + chartWidth + right;
+  const height = top + (assetRows.length + resourceRows.length) * rowHeight + bottom;
+  const x = t => left + (Math.max(0, Math.min(makespan, t)) / makespan) * chartWidth;
+
+  const actionNames = [];
+  for (const a of actions) if (!actionNames.includes(a.name)) actionNames.push(a.name);
+
+  let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" role="img">`;
+  svg += `<rect x="0" y="0" width="${width}" height="${height}" fill="#ffffff"/>`;
+  svg += `<text x="14" y="25" font-size="15" font-weight="700" fill="#0f172a">${escapeHtml(data.task_type || '任务')} 行动甘特图</text>`;
+  svg += `<text x="${width - 14}" y="25" text-anchor="end" font-size="12" fill="#64748b">Makespan ${escapeHtml(fmtTime(makespan))}</text>`;
+
+  const step = niceStep(makespan);
+  for (let t = 0; t <= makespan + 1e-9; t += step) {
+    const px = x(t);
+    svg += `<line x1="${px}" y1="${top - 8}" x2="${px}" y2="${height - bottom}" stroke="#e2e8f0" stroke-width="1"/>`;
+    svg += `<text x="${px + 3}" y="${top - 12}" font-size="10" fill="#64748b">${escapeHtml(fmtTime(t))}</text>`;
+  }
+  if (Math.abs((Math.floor(makespan / step) * step) - makespan) > 1e-9) {
+    const px = x(makespan);
+    svg += `<line x1="${px}" y1="${top - 8}" x2="${px}" y2="${height - bottom}" stroke="#e2e8f0" stroke-width="1"/>`;
+    svg += `<text x="${px - 3}" y="${top - 12}" text-anchor="end" font-size="10" fill="#64748b">${escapeHtml(fmtTime(makespan))}</text>`;
+  }
+
+  let y = top;
+  for (const row of assetRows) {
+    svg += `<rect x="0" y="${y}" width="${left}" height="${rowHeight}" fill="#f8fafc"/>`;
+    svg += `<line x1="0" y1="${y + rowHeight}" x2="${width}" y2="${y + rowHeight}" stroke="#eef2f7"/>`;
+    svg += `<text x="12" y="${y + 20}" font-size="12" font-weight="700" fill="#334155">${escapeHtml(row.key)}</text>`;
+    svg += `<rect x="${left}" y="${y + 1}" width="${chartWidth}" height="${rowHeight - 2}" fill="#fbfdff"/>`;
+    for (const a of row.actions) {
+      const start = Number(a.start);
+      const end = Number(a.end);
+      const x0 = x(start);
+      const x1 = x(Math.max(start, end));
+      const w = Math.max(end > start ? x1 - x0 : 2, 2);
+      const title = `${a.name} ${(a.params || []).join(', ')}  ${fmtTime(start)} - ${fmtTime(end)}`;
+      const label = (w > 66 ? `<text x="${x0 + 4}" y="${y + 20}" font-size="10" fill="#fff">${escapeHtml(a.name)}</text>` : '');
+      svg += `<rect x="${x0}" y="${y + 6}" width="${w}" height="19" rx="4" fill="${colorFor(a.name)}"><title>${escapeHtml(title)}</title></rect>`;
+      svg += label;
+    }
+    y += rowHeight;
+  }
+
+  if (resourceRows.length) {
+    svg += `<rect x="0" y="${y}" width="${width}" height="${rowHeight}" fill="#eff6ff"/>`;
+    svg += `<text x="12" y="${y + 20}" font-size="12" font-weight="700" fill="#1d4ed8">资源占用</text>`;
+    y += rowHeight;
+    for (const row of resourceRows) {
+      svg += `<rect x="0" y="${y}" width="${left}" height="${rowHeight}" fill="#f8fafc"/>`;
+      svg += `<line x1="0" y1="${y + rowHeight}" x2="${width}" y2="${y + rowHeight}" stroke="#eef2f7"/>`;
+      svg += `<text x="12" y="${y + 20}" font-size="11" fill="#334155">${escapeHtml(row.id)}</text>`;
+      svg += `<rect x="${left}" y="${y + 1}" width="${chartWidth}" height="${rowHeight - 2}" fill="#fbfdff"/>`;
+      for (const seg of row.segments) {
+        const x0 = x(seg.start);
+        const w = Math.max(x(seg.end) - x0, 2);
+        const title = `${row.id} 占用 ${fmtTime(seg.start)} - ${fmtTime(seg.end)}`;
+        svg += `<rect x="${x0}" y="${y + 8}" width="${w}" height="15" rx="3" fill="${RESOURCE_COLOR}" opacity="0.85"><title>${escapeHtml(title)}</title></rect>`;
+      }
+      y += rowHeight;
+    }
+  }
+  svg += `</svg>`;
+
+  document.getElementById('gantt').innerHTML = svg;
+  document.getElementById('ganttLegend').innerHTML = actionNames.map(name =>
+    `<span class="legend-item"><i style="background:${colorFor(name)}"></i>${escapeHtml(name)}</span>`
+  ).join('');
+  currentGanttSvg = svg;
+}
+
+function groupActionsByAircraft(actions) {
+  const grouped = new Map();
+  for (const a of actions || []) {
+    const ac = (a.params && a.params[0]) || '任务';
+    if (!grouped.has(ac)) grouped.set(ac, []);
+    grouped.get(ac).push(a);
+  }
+  for (const list of grouped.values()) list.sort((a, b) => a.start - b.start || a.end - b.end);
+  return grouped;
+}
+
+function buildBriefing(data) {
+  const actions = data.actions || [];
+  const baseSeconds = parseBaseTime(data.base_time || '06:00');
+  const grouped = groupActionsByAircraft(actions);
+  const aircraftOrder = [...grouped.keys()].sort(naturalCompare);
+  const lines = ['一、保障任务', ''];
+
+  let idx = 1;
+  for (const ac of aircraftOrder) {
+    const list = grouped.get(ac);
+    const takeoffs = list.filter(a => a.name === 'Takeoff');
+    const lands = list.filter(a => a.name === 'Land');
+    let text;
+    if (takeoffs.length && lands.length) {
+      const t = takeoffs[0], l = lands[0];
+      text = `${ac}飞机 1批${takeoffs.length}架次起飞 时间${formatClock(t.start, baseSeconds)}-${formatClock(t.end, baseSeconds)}，降落 时间${formatClock(l.start, baseSeconds)}-${formatClock(l.end, baseSeconds)}`;
+    } else if (takeoffs.length) {
+      const t = takeoffs[0];
+      text = `${ac}飞机 1批${takeoffs.length}架次起飞 时间${formatClock(t.start, baseSeconds)}-${formatClock(t.end, baseSeconds)}`;
+    } else {
+      const start = Math.min(...list.map(a => Number(a.start)));
+      const end = Math.max(...list.map(a => Number(a.end)));
+      text = `${ac}飞机 1批1架次转场驻舰 时间${formatClock(start, baseSeconds)}-${formatClock(end, baseSeconds)}`;
+    }
+    lines.push(`${idx}.${text}`);
+    idx++;
+  }
+
+  const verbs = {
+    Takeoff: '开飞', Land: '降落', Refuel: '加油', Arm: '挂弹',
+    AlignINS: '对准惯导', SpreadWings: '展翼', SelfTransfer: '自行转移',
+    TowTransfer: '牵引转移', EnterHangar: '入库'
+  };
+  const nodes = [];
+  for (const a of actions) {
+    let verb = verbs[a.name] || a.name;
+    if (a.name === 'SetPower') {
+      const mode = (a.params || [])[1];
+      verb = mode === 'on' ? '供电' : '断电';
+    }
+    nodes.push({
+      start: Number(a.start),
+      aircraft: (a.params && a.params[0]) || '任务',
+      verb,
+    });
+  }
+  nodes.sort((a, b) => a.start - b.start || naturalCompare(a.aircraft, b.aircraft) || naturalCompare(a.verb, b.verb));
+  lines.push('', '二、保障节点', '');
+  for (const n of nodes) {
+    lines.push(`${formatClock(n.start, baseSeconds)} ${n.aircraft}飞机 ${n.verb}`);
+  }
+
+  const horizon = actions.length ? Math.max(...actions.map(a => Number(a.end || 0))) : 0;
+  const used = usedResourceSegments(data, horizon);
+  const categories = [];
+  for (const r of used) {
+    let c = r.kind || '其他';
+    if (/^(OIL_|oil-)/.test(r.id)) c = '油料';
+    else if (/^(CHG_|chg-)/.test(r.id)) c = '电源';
+    else if (/^TUG/.test(r.id)) c = '牵引车';
+    else if (/^LAND_/.test(r.id)) c = '回收区';
+    else if (/^ELEV_/.test(r.id)) c = '升降通道';
+    else if (/^HANGAR/.test(r.id)) c = '缓冲库';
+    else if (/^C\d+$/.test(r.id)) c = '弹射器';
+    else if (/^H\d+$/.test(r.id)) c = '转场位';
+    else if (/^P[123]-\d+$/.test(r.id)) c = '工位';
+    if (!categories.includes(c)) categories.push(c);
+  }
+  const order = ['油料', '电源', '牵引车', '弹射器', '升降通道', '回收区', '缓冲库', '工位', '转场位'];
+  const ordered = order.filter(c => categories.includes(c))
+    .concat(categories.filter(c => !order.includes(c)).sort(naturalCompare));
+
+  lines.push('', '三、保障班组', '', '1个起飞班组、1个回收班组、9个舰面班组、11个转运小组');
+  lines.push('', '四、保障要素', '', ordered.length ? ordered.join('、') + '等' : '无');
+  lines.push('', '五、细节（固定）', '', '');
+  lines.push('', '六、保障要求', '', '');
+  return lines.join('\n') + '\n';
+}
+
+function renderAll(data) {
+  document.getElementById('meta').innerHTML = `
+    <span class="pill">任务：${escapeHtml(data.task_type || '-')}</span>
+    <span class="pill">Makespan：${escapeHtml(fmtTime(data.makespan))}</span>
+    <span class="pill">动作数：${(data.actions || []).length}</span>
+    <span class="pill">基准时刻：${escapeHtml(data.base_time || '06:00')}</span>
+  `;
+  renderGantt(data);
+  currentBriefing = buildBriefing(data);
+  document.getElementById('briefing').textContent = currentBriefing;
+}
+
+function loadData(data) {
+  currentData = data;
+  renderAll(data);
+  document.getElementById('status').textContent =
+    `已加载：${data.task_type || '任务'}，Makespan ${fmtTime(data.makespan)}，动作 ${(data.actions || []).length} 个`;
+  document.getElementById('status').classList.remove('error');
+}
+
+function readFile(file) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const data = JSON.parse(reader.result);
+      if (!Array.isArray(data.actions)) throw new Error('JSON 缺少 actions 数组');
+      loadData(data);
+    } catch (err) {
+      document.getElementById('status').textContent = 'JSON 读取失败：' + err.message;
+      document.getElementById('status').classList.add('error');
+    }
+  };
+  reader.readAsText(file, 'utf-8');
+}
+
+document.getElementById('fileInput').addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (file) readFile(file);
+});
+
+const dropZone = document.getElementById('dropZone');
+dropZone.addEventListener('dragover', e => {
+  e.preventDefault();
+  dropZone.classList.add('drag');
+});
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropZone.classList.remove('drag');
+  const file = e.dataTransfer.files[0];
+  if (file) readFile(file);
+});
+
+document.querySelectorAll('.tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById(btn.dataset.tab).classList.add('active');
+  });
+});
+
+document.getElementById('showResources').addEventListener('change', () => {
+  if (currentData) renderGantt(currentData);
+});
+
+function downloadText(name, text, type) {
+  const blob = new Blob([text], { type });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+document.getElementById('downloadBriefing').addEventListener('click', () => {
+  if (!currentBriefing) return;
+  const task = (currentData && currentData.task_type) || 'T3';
+  downloadText(`briefing_${task}.txt`, currentBriefing, 'text/plain;charset=utf-8');
+});
+
+document.getElementById('downloadGantt').addEventListener('click', () => {
+  if (!currentGanttSvg) return;
+  const task = (currentData && currentData.task_type) || 'T3';
+  downloadText(`gantt_${task}.svg`, currentGanttSvg, 'image/svg+xml;charset=utf-8');
+});
+</script>
+</body>
+</html>

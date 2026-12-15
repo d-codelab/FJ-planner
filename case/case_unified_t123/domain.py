@@ -374,6 +374,13 @@ def p_wing_clear_here(state, ac):
 # 实例化 provider
 # ---------------------------------------------------------------------------
 
+def _first_if_large(state, values):
+    """大机队时每个 Instantiations 只保留首选，避免候选组合爆炸。"""
+    if len(state.aircraft) > 8:
+        return tuple(values[:1])
+    return tuple(values)
+
+
 def one_stop_slot(state, task, spec):
     ac = spec['args']['aircraft']
     st = task.get('StartTime')
@@ -382,29 +389,57 @@ def one_stop_slot(state, task, spec):
         if p_slot_one_stop(state, slot)
         and p_slot_support_ok(state, ac, slot)
     ]
-    return tuple(sorted(candidates, key=lambda slot: (
+    return _first_if_large(state, sorted(candidates, key=lambda slot: (
         resource_rank(state, state.slot_resources[slot], st, float('inf')),
     )))
 
 
 def temp_slot(state, task, spec):
     st = task.get('StartTime')
-    return tuple(sorted(
-        active_temp_slots(state),
+    candidates = [
+        slot for slot in active_temp_slots(state)
+        if p_slot_layout_ok(state, slot)
+    ]
+    return _first_if_large(state, sorted(
+        candidates,
         key=lambda slot: (
             resource_rank(state, state.slot_resources[slot], st, float('inf')),
         ),
     ))
 
 
+def _landing_blocked_slots(state):
+    """T3 降落期间不能作为落机后停放目标的机位（降落区干涉区）。"""
+    if getattr(state, 'task_type', '') != 'T3':
+        return set()
+    blocked = set()
+    for area in state.landing_area_ids:
+        blocked.update(RULES.landing_interference(area))
+    return blocked
+
+
+def _free_support_target_exists(state, ac):
+    blocked = _landing_blocked_slots(state)
+    return any(
+        p_transfer_target(state, slot)
+        and p_slot_free(state, slot)
+        and p_slot_capability_ok(state, ac, slot)
+        and slot not in blocked
+        for slot in active_slots(state)
+    )
+
+
 def support_slot_for_tow(state, task, spec):
     ac = spec['args']['aircraft']
     st = task.get('StartTime')
+    blocked = _landing_blocked_slots(state)
     candidates = [
         slot for slot in active_slots(state)
-        if p_slot_capability_ok(state, ac, slot)
+        if p_transfer_target(state, slot)
+        and p_slot_capability_ok(state, ac, slot)
+        and slot not in blocked
     ]
-    return tuple(sorted(candidates, key=lambda slot: (
+    return _first_if_large(state, sorted(candidates, key=lambda slot: (
         resource_rank(state, state.slot_resources[slot], st, float('inf')),
         not p_slot_one_stop(state, slot),
     )))
@@ -430,7 +465,7 @@ def charge_pile_for_slot(state, task, spec):
     candidates.sort(key=lambda pile: resource_rank(
         state, state.charge_pile_resources[pile], st, duration=float('inf')
     ))
-    return tuple(candidates)
+    return _first_if_large(state, candidates)
 
 
 def fuel_port_for_slot(state, task, spec):
@@ -447,7 +482,7 @@ def fuel_port_for_slot(state, task, spec):
     candidates.sort(key=lambda port: resource_rank(
         state, state.fuel_port_resources[port], st, duration=1200
     ))
-    return tuple(candidates)
+    return _first_if_large(state, candidates)
 
 
 def p_catapult_clear(state, catapult_id):
@@ -493,7 +528,7 @@ def free_catapult(state, task, spec):
         return (0 if other_zone else 1,
                 resource_rank(state, state.position_resources[cid], st, float('inf')))
 
-    return tuple(sorted(usable, key=key))
+    return _first_if_large(state, sorted(usable, key=key))
 
 
 def free_landing_area(state, task, spec):
@@ -505,7 +540,7 @@ def free_landing_area(state, task, spec):
     usable.sort(key=lambda area: resource_rank(
         state, state.position_resources[area], st, float('inf')
     ))
-    return tuple(usable)
+    return _first_if_large(state, usable)
 
 
 # ---------------------------------------------------------------------------
@@ -804,23 +839,30 @@ def M_TransferAfterLanding(state, ac, st=None, et=None, count=0, res=None):
     temp_et = 'temp_et_%s_%d' % (ac, count)
     tow_st = 'tow_st_%s_%d' % (ac, count)
 
+    temp_task = {
+        'TaskName': 'SelfTransfer',
+        'Parameters': [ac, temp_var],
+        'StartTime': st,
+        'EndTime': temp_et,
+        'ResourceDemand': {},
+        'Instantiation': (
+            {
+                'param_index': 1,
+                'variable': temp_var,
+                'kind': 'slot',
+                'rule': 'temp_slot',
+                'args': {'aircraft': ac},
+            },
+        ),
+    }
+
+    # T3：如果当前没有不阻碍降落的空闲保障位，先停在临时位，
+    # 等后续波次起飞腾出 P1/P2 保障位后再拖走，避免占用 P3 再次堵住降落区。
+    if getattr(state, 'task_type', '') == 'T3' and not _free_support_target_exists(state, ac):
+        return [temp_task], []
+
     subtasks = [
-        {
-            'TaskName': 'SelfTransfer',
-            'Parameters': [ac, temp_var],
-            'StartTime': st,
-            'EndTime': temp_et,
-            'ResourceDemand': {},
-            'Instantiation': (
-                {
-                    'param_index': 1,
-                    'variable': temp_var,
-                    'kind': 'slot',
-                    'rule': 'temp_slot',
-                    'args': {'aircraft': ac},
-                },
-            ),
-        },
+        temp_task,
         {
             'TaskName': 'TowTransfer',
             'Parameters': [ac, support_var],
@@ -1149,6 +1191,28 @@ def temp_slot_inner_first(state, task, spec):
     return tuple(candidates)
 
 
+def recovery_slot(state, task, spec):
+    """T1 回收中转位：临时位优先，临时位不足时使用普通保障位。"""
+    st = task.get('StartTime')
+    temp = [
+        slot for slot in active_temp_slots(state)
+        if p_slot_layout_ok(state, slot)
+    ]
+    support = [
+        slot for slot in active_slots(state)
+        if not p_slot_is_temp(state, slot)
+        and p_slot_deps_ok(state, slot)
+    ]
+
+    def key(slot):
+        return (
+            0 if p_slot_is_temp(state, slot) else 1,
+            resource_rank(state, state.slot_resources[slot], st, float('inf')),
+        )
+
+    return tuple(sorted(temp + support, key=key))
+
+
 def transfer_slot_for_unit(state, task, spec):
     """转场位候选：按型号适配与干涉规则初筛。"""
     ac = spec['args']['aircraft']
@@ -1304,7 +1368,7 @@ def M_AircraftRecovery(state, ac, st=None, et=None, count=0, res=None):
                     'param_index': 1,
                     'variable': slot_var,
                     'kind': 'slot',
-                    'rule': 'temp_slot_inner_first',
+                    'rule': 'recovery_slot',
                 },
             ),
         },
@@ -1508,11 +1572,26 @@ def available_aircraft(state):
     停在任一机位上的单元，只要满足出依赖、未被分配，都可以参与出位。
     出位顺序本身由 rules/slot_dependencies.json 的依赖规则约束。
     """
+    active = set(getattr(state, 'active_slot_ids', state.slot_ids))
     return [
         ac for ac in state.aircraft
         if p_can_exit(state, ac)
         and not p_assigned(state, ac)
+        and state.aircraft[ac]['pos'] in active
     ]
+
+
+def _slot_dep_depth(state, slot, seen=None):
+    """出依赖链深度；目标位优先填深层位，避免先把入口挡住。"""
+    if seen is None:
+        seen = set()
+    if slot in seen:
+        return 0
+    seen.add(slot)
+    deps = RULES.exit_deps(slot)
+    if not deps:
+        return 0
+    return 1 + max(_slot_dep_depth(state, dep, seen) for dep in deps)
 
 
 def takeoff_slot_for_type(state, task, spec):
@@ -1541,15 +1620,18 @@ def takeoff_slot_for_type(state, task, spec):
         attrs = state.slot_resources[slot].attributes
         one_stop = 0 if attrs.get('one_stop') else 1
         power_ok = 0 if _slot_power_ok(attrs, need_power) else 1
-        return (one_stop, power_ok, slot)
+        depth = _slot_dep_depth(state, slot)
+        return (-depth, one_stop, power_ok, slot)
 
+    # 目标位进入只检查进依赖和互斥；出依赖用于离开，不应阻止进入。
     slots = [
         slot for slot in state.slot_ids
         if p_transfer_target(state, slot)
-        and p_slot_deps_ok(state, slot)
+        and p_slot_entry_ok(state, slot)
+        and p_slot_mutex_ok(state, slot)
         and p_slot_free(state, slot)
     ]
-    return tuple(sorted(slots, key=key))
+    return tuple(sorted(slots, key=key)[:8])
 
 
 def _slot_power_ok(attrs, voltage):
@@ -1562,25 +1644,20 @@ def _slot_power_ok(attrs, voltage):
 
 def sideline_slot(state, task, spec):
     # 含义：当前可用的清障侧位候选
-    return tuple(
+    return _first_if_large(state, tuple(
         slot for slot in state.sideline_slot_ids
         if p_sideline_free(state, slot)
-    )
+    ))
 
 
 def M_TakeoffPreparationRecursive(state, type_sequence,
                                    st=None, et=None, count=0, res=None):
     """T2 起飞准备入口。
 
-    本版不单设起飞准备位，转移目标就是临时停机位（temp == True）。
-    因此只校验两件事：
-    - 需求侧：未分配的单元够不够型号（p_demand_feasible）
-    - 供给侧：临时停机位的容量够不够放下这些架次（p_temp_capacity_ok）
-    具体每个架次落到哪个位，由 takeoff_slot_for_type 按依赖规则逐个实例化。
+    本版不单设起飞准备位，转移目标是能提供保障的非临时机位。
+    只校验需求侧型号数量；目标位由 takeoff_slot_for_type 逐个实例化。
     """
     if not p_demand_feasible(state, type_sequence):
-        return False, []
-    if not p_temp_capacity_ok(state, len(type_sequence) + 2):
         return False, []
 
     return [{
@@ -1613,6 +1690,21 @@ def M_ProcessAvailable(state, type_sequence, index,
     if needed:
         ac = needed[0]
         next_index = index + 1
+        pos = state.aircraft[ac]['pos']
+        # 已经停在可保障的目标位上，不需要再转移；直接视为该架次完成。
+        if p_transfer_target(state, pos) and p_slot_capability_ok(state, ac, pos):
+            state.aircraft[ac]['assigned'] = True
+            next_st = 'process_st_%s_%d' % (ac, count)
+            return [{
+                'TaskName': 'ProcessAvailable',
+                'Parameters': [type_sequence, next_index],
+                'StartTime': next_st,
+                'EndTime': et,
+                'ResourceDemand': {},
+            }], [
+                TemporalConstraint(next_st, st, 0),
+                TemporalConstraint(st, next_st, 0),
+            ]
         move_st = 'takeoff_st_%s_%d' % (ac, count)
         move_et = 'takeoff_et_%s_%d' % (ac, count)
         to_var = Var('to_%s_%d' % (ac, count), (), 'slot')
@@ -1671,6 +1763,147 @@ def M_ProcessAvailable(state, type_sequence, index,
 
 
 
+def M_TakeoffPreparationWaves(state, type_sequence,
+                               st=None, et=None, count=0, res=None):
+    """把 24 个架次按每波 8 架顺序准备。
+
+    每波单独递归 ProcessAvailable；上一波结束后才处理下一波。
+    """
+    if not p_demand_feasible(state, type_sequence):
+        return False, []
+
+    wave_size = 8
+    waves = [
+        type_sequence[i:i + wave_size]
+        for i in range(0, len(type_sequence), wave_size)
+    ]
+
+    subtasks = []
+    constraints = []
+    prev_et = None
+    for i, wave in enumerate(waves):
+        w_st = 't2_wave_st_%d_%d' % (i, count)
+        w_et = 't2_wave_et_%d_%d' % (i, count)
+        subtasks.append({
+            'TaskName': 'FastProcessAvailable',
+            'Parameters': [wave, 0],
+            'StartTime': w_st,
+            'EndTime': w_et,
+            'ResourceDemand': {},
+        })
+        if i == 0:
+            constraints.append(TemporalConstraint(w_st, st, 0))
+            constraints.append(TemporalConstraint(st, w_st, 0))
+        else:
+            constraints.append(TemporalConstraint(w_st, prev_et, 0))
+        prev_et = w_et
+
+    if prev_et is not None:
+        constraints.append(TemporalConstraint(et, prev_et, 0))
+        constraints.append(TemporalConstraint(prev_et, et, 0))
+    return subtasks, constraints
+
+
+def _pick_t2_target(state, next_type, st):
+    targets = takeoff_slot_for_type(
+        state, {'StartTime': st}, {'args': {'type': next_type}}
+    )
+    return targets[0] if targets else None
+
+
+def M_FastProcessAvailable(state, type_sequence, index,
+                           st=None, et=None, count=0, res=None):
+    """大数据量 T2：目标位按规则确定性选择，不在候选上展开搜索。"""
+    if index >= len(type_sequence):
+        return [], [
+            TemporalConstraint(st, et, 0),
+            TemporalConstraint(et, st, 0),
+        ]
+
+    available = available_aircraft(state)
+    # 已经在可保障目标位上的飞机也视为可处理对象，即使出位依赖暂时不满足。
+    on_target = [
+        ac for ac in state.aircraft
+        if not p_assigned(state, ac)
+        and p_transfer_target(state, state.aircraft[ac]['pos'])
+        and p_slot_capability_ok(state, ac, state.aircraft[ac]['pos'])
+    ]
+    available = list(dict.fromkeys(available + on_target))
+    if not available:
+        return False, []
+
+    next_type = type_sequence[index]
+    needed = [ac for ac in available if p_aircraft_type(state, ac, next_type)]
+
+    if needed:
+        ac = needed[0]
+        next_index = index + 1
+        pos = state.aircraft[ac]['pos']
+
+        # 已在可保障的目标位上，直接完成该架次
+        if p_transfer_target(state, pos) and p_slot_capability_ok(state, ac, pos):
+            state.aircraft[ac]['assigned'] = True
+            next_st = 'process_st_%s_%d' % (ac, count)
+            return [{
+                'TaskName': 'FastProcessAvailable',
+                'Parameters': [type_sequence, next_index],
+                'StartTime': next_st,
+                'EndTime': et,
+                'ResourceDemand': {},
+            }], [
+                TemporalConstraint(next_st, st, 0),
+                TemporalConstraint(st, next_st, 0),
+            ]
+
+        to = _pick_t2_target(state, next_type, st)
+        if to is None:
+                return False, []
+        move_st = 'takeoff_st_%s_%d' % (ac, count)
+        move_et = 'takeoff_et_%s_%d' % (ac, count)
+    else:
+        spare = [
+            ac for ac in available
+            if p_aircraft_spare(state, ac, type_sequence, index)
+        ]
+        if not spare:
+            return False, []
+        ac = spare[0]
+        next_index = index
+        sideline = tuple(
+            slot for slot in state.sideline_slot_ids
+            if p_slot_free(state, slot) and p_slot_deps_ok(state, slot)
+        )
+        if not sideline:
+            return False, []
+        to = sideline[0]
+        move_st = 'clear_st_%s_%d' % (ac, count)
+        move_et = 'clear_et_%s_%d' % (ac, count)
+
+    next_st = 'process_st_%s_%d' % (ac, count)
+    subtasks = [
+        {
+            'TaskName': 'TowTransfer',
+            'Parameters': [ac, to],
+            'StartTime': move_st,
+            'EndTime': move_et,
+            'ResourceDemand': {'牵引设备': 1},
+        },
+        {
+            'TaskName': 'FastProcessAvailable',
+            'Parameters': [type_sequence, next_index],
+            'StartTime': next_st,
+            'EndTime': et,
+            'ResourceDemand': {},
+        },
+    ]
+    constraints = [
+        TemporalConstraint(next_st, move_et, 0),
+        TemporalConstraint(move_st, st, 0),
+        TemporalConstraint(st, move_st, 0),
+    ]
+    return subtasks, constraints
+
+
 # ---------------------------------------------------------------------------
 # 声明
 # ---------------------------------------------------------------------------
@@ -1681,8 +1914,9 @@ TIR_Pyhop.declare_methods('LandingColumn', M_LandingColumn)
 TIR_Pyhop.declare_methods('AircraftRecovery', M_AircraftRecovery)
 TIR_Pyhop.declare_methods('InboundColumn', M_InboundColumn)
 
-TIR_Pyhop.declare_methods('TakeoffPreparation', M_TakeoffPreparationRecursive)
+TIR_Pyhop.declare_methods('TakeoffPreparation', M_TakeoffPreparationWaves)
 TIR_Pyhop.declare_methods('ProcessAvailable', M_ProcessAvailable)
+TIR_Pyhop.declare_methods('FastProcessAvailable', M_FastProcessAvailable)
 
 TIR_Pyhop.declare_methods('WaveRotation', M_WaveRotation)
 TIR_Pyhop.declare_methods('Wave', M_Wave)
@@ -1704,6 +1938,7 @@ TIR_Pyhop.declare_instantiation_rules(
     free_catapult=free_catapult,
     free_landing_area=free_landing_area,
     temp_slot_inner_first=temp_slot_inner_first,
+    recovery_slot=recovery_slot,
     transfer_slot_for_unit=transfer_slot_for_unit,
     free_elevator=free_elevator,
     takeoff_slot_for_type=takeoff_slot_for_type,
